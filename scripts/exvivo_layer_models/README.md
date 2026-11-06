@@ -245,3 +245,9 @@ cp $M/linear_model/?h.*.linear_model.mgh                 cortech/models/linear_m
 cp $M/equivolume/?h.equivolume.neighbor.frac.mgh $M/equivolume/global_fraction.csv     cortech/models/equivolume/spherical/
 cp $M/equidistance/?h.equidistance.neighbor.frac.mgh $M/equidistance/global_fraction.csv cortech/models/equidistance/spherical/
 ```
+
+or, after `sweep_smoothing.py`, copy `$SWEEP/best_models/<method>/*` in the
+same way. The models must be applied with the smoothing they were fitted
+with, so also update `SURFACE_SMOOTHING` and `CURVATURE_SMOOTHING` in
+`cortech/bin/fit_layers.py` (`surf_smooth` and `curv_smooth` in
+`best_models.csv`).

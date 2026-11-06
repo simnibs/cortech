@@ -4,6 +4,37 @@ from pathlib import Path
 from cortech.cortex import Cortex, Hemisphere
 from cortech.surface import Surface, Sphere
 
+# Smoothing used when fitting the infra-supra border models (see
+# scripts/exvivo_layer_models/sweep_smoothing.py). A model has to be applied
+# with the same smoothing it was fitted with.
+# Taubin smoothing of the white and pial surfaces
+SURFACE_SMOOTHING = dict(a=0.6, b=-0.61, n_iter=5)
+# Number of curvature smoothing iterations, keyed by (model, local/global, registration)
+CURVATURE_SMOOTHING = {
+    ("equivolume", "local", "spherical"): 20,
+    ("equivolume", "global", "spherical"): 0,
+    ("equidistance", "local", "spherical"): 0,
+    ("equidistance", "global", "spherical"): 0,
+    ("linear_model", "local", "spherical"): 20,
+    ("equivolume", "local", "josa"): 15,
+    ("equivolume", "global", "josa"): 0,
+    ("equidistance", "local", "josa"): 15,
+    ("equidistance", "global", "josa"): 0,
+    ("linear_model", "local", "josa"): 0,
+}
+
+
+def _fit_infra_supra_border(hemispheres, model_name, output_path, out_name):
+    curv_args = {"smooth_iter": CURVATURE_SMOOTHING[model_name]}
+    for hemisphere in hemispheres:
+        hemisphere.set_infra_supra_model(model_name)
+        infra_supra_surface = hemisphere.fit_infra_supra_border(
+            curv_args=curv_args, return_surface=True
+        )
+        infra_supra_surface[f"{model_name[0]}_{model_name[1]}"].save(
+            Path(output_path) / f"{hemisphere.name}.{out_name}"
+        )
+
 
 def fit_layers(
     model_type,
@@ -39,8 +70,8 @@ def fit_layers(
         sphere = Sphere.from_file(input_surfaces[-1])
         hemispheres = [Hemisphere(hemi, *surfaces_in, registration=sphere)]
         for hemi in hemispheres:
-            hemi.white.smooth_taubin(a=0.6, b=-0.61, n_iter=5, inplace=True)
-            hemi.pial.smooth_taubin(a=0.6, b=-0.61, n_iter=5, inplace=True)
+            hemi.white.smooth_taubin(**SURFACE_SMOOTHING, inplace=True)
+            hemi.pial.smooth_taubin(**SURFACE_SMOOTHING, inplace=True)
     else:
         # If freesurfer_dir exists, create a Cortex object
         cortex = (
@@ -55,8 +86,8 @@ def fit_layers(
         )
         hemispheres = [cortex.lh, cortex.rh]
         for hemi in hemispheres:
-            hemi.white.smooth_taubin(a=0.6, b=-0.61, n_iter=5, inplace=True)
-            hemi.pial.smooth_taubin(a=0.6, b=-0.61, n_iter=5, inplace=True)
+            hemi.white.smooth_taubin(**SURFACE_SMOOTHING, inplace=True)
+            hemi.pial.smooth_taubin(**SURFACE_SMOOTHING, inplace=True)
 
     if input_surfaces is None and freesurfer_dir is None:
         raise ValueError("FreeSurfer directory of input surfaces need to be provided")
@@ -99,18 +130,12 @@ def fit_layers(
                 "global" if global_flag else "local",
                 registration,
             )
-            for hemisphere in hemispheres:
-                hemisphere.set_infra_supra_model(model_name)
-                infra_supra_surface = hemisphere.fit_infra_supra_border(
-                    curv_args={"smooth_iter": 0}
-                    if global_flag
-                    else {"smooth_iter": 15},
-                    return_surface=True,
-                )
-                infra_supra_surface[f"{model_name[0]}_{model_name[1]}"].save(
-                    Path(output_path)
-                    / f"{hemisphere.name}.inf.{model_type}.{('global' if global_flag else 'local')}"
-                )
+            _fit_infra_supra_border(
+                hemispheres,
+                model_name,
+                output_path,
+                f"inf.{model_type}.{model_name[1]}",
+            )
 
     elif model_type == "equivolume":
         if layer_type not in ["layers", "infra-supra-border"]:
@@ -144,18 +169,12 @@ def fit_layers(
                 "global" if global_flag else "local",
                 registration,
             )
-            for hemisphere in hemispheres:
-                hemisphere.set_infra_supra_model(model_name)
-                infra_supra_surface = hemisphere.fit_infra_supra_border(
-                    curv_args={"smooth_iter": 0}
-                    if global_flag
-                    else {"smooth_iter": 15},
-                    return_surface=True,
-                )
-                infra_supra_surface[f"{model_name[0]}_{model_name[1]}"].save(
-                    Path(output_path)
-                    / f"{hemisphere.name}.inf.{model_type}.{('global' if global_flag else 'local')}"
-                )
+            _fit_infra_supra_border(
+                hemispheres,
+                model_name,
+                output_path,
+                f"inf.{model_type}.{model_name[1]}",
+            )
 
     elif model_type == "linear_model":
         if layer_type != "infra-supra-border":
@@ -163,17 +182,9 @@ def fit_layers(
                 "For 'linear_model', layer_type must be 'infra-supra-border'."
             )
         model_name = ("linear_model", "local", registration)
-        for hemisphere in hemispheres:
-            hemisphere.set_infra_supra_model(model_name)
-            infra_supra_surface = hemisphere.fit_infra_supra_border(
-                curv_args={"smooth_iter": 0}
-                if registration == "josa"
-                else {"smooth_iter": 15},
-                return_surface=True,
-            )
-            infra_supra_surface[f"{model_name[0]}_{model_name[1]}"].save(
-                Path(output_path) / f"{hemisphere.name}.inf.{model_type}"
-            )
+        _fit_infra_supra_border(
+            hemispheres, model_name, output_path, f"inf.{model_type}"
+        )
 
     else:
         raise ValueError(
