@@ -120,6 +120,8 @@ def run(bap, sub, volume, out):
             "--out", str(out),
             "--hemis", "lh",
             "--methods", "equidistance", "noisy", "true",
+            "--from-files",
+            "--skip-fsaverage",
             "--annot", "parc",
             "--save-profiles",
         ]
@@ -146,6 +148,7 @@ def test_border_aligned_profiles(bap, tmp_path):
         "lh.profiles.png",
         "lh.profiles.npz",
         "lh.border_intensity.true.mgh",
+        "lh.mean_profiles.npz",
     ):
         assert (out / f).exists()
 

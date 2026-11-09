@@ -17,6 +17,10 @@ from ex vivo FreeSurfer runs.
    selects the best setting of each model.
 6. `border_aligned_profiles.py` compares border placement methods by
    sampling an intensity volume along WM-border-pial trajectories (optional).
+7. In vivo comparison of the models (e.g., HCP), see
+   [In vivo model comparison](#in-vivo-model-comparison-t1wt2w-profiles):
+   `compute_t1w_t2w.py`, `border_aligned_profiles.py`, `group_profiles.py`,
+   and the driver `run_invivo_profiles.py`.
 
 ## Requirements
 
@@ -206,9 +210,13 @@ vertices of every map and median CoV). `cov_config.json` records the inputs.
 registered to the scanner space of the surfaces) of one subject along
 WM-border-pial trajectories for each border method, and measures how well
 each border keeps laminar intensity features aligned across gyri and sulci
-(see the script's docstring for the method). Borders are either read from
-`surf/?h.inf.<method>` or, with `--models-dir`, predicted with the fitted
-models (as in the cross-validation, including the surface smoothing):
+(see the script's docstring for the method). By default, the borders are
+predicted with the models shipped with cortech (`cortech/models`,
+`--registration spherical|josa`, with the smoothing in
+`cortech/bin/fit_layers.py`). With `--models-dir`, they are predicted with
+fitted models (as in the cross-validation, including the surface
+smoothing), and with `--from-files` they are read from
+`surf/?h.inf.<method>`:
 
 ```bash
 python border_aligned_profiles.py --subject <sub> --volume <sub>/mri/qT1.nii.gz \
@@ -217,7 +225,9 @@ python border_aligned_profiles.py --subject <sub> --volume <sub>/mri/qT1.nii.gz 
 ```
 
 `inf` is the true border (`surf/?h.inf`). Subjects that were used to fit the
-models are evaluated in-sample. Outputs in `--out`:
+models are evaluated in-sample. The model methods are `equidistance.global`,
+`equivolume.global`, `equidistance`, `equivolume` (local), and
+`linear_model` (default: all). Outputs in `--out`:
 
 - `metrics.csv`: long format (hemi, method, axis, region, metric, value) for
   the normalised and distance axes and the whole cortex and each parcel of
@@ -231,7 +241,61 @@ models are evaluated in-sample. Outputs in `--out`:
   across-vertex SD for each method.
 - `?h.profiles.npz` (with `--save-profiles`): z-scored profiles of the
   vertices in the mask, the axes, curvature, area, gyral/sulcal masks.
+- `?h.mean_profiles.npz`: area-weighted mean gyral, sulcal, and all-vertex
+  profiles and the across-vertex SD of each method (for group averages).
+- `fsaverage/` (unless `--skip-fsaverage`; needs FreeSurfer):
+  `<lh|rh|rh-on-lh>.<map>.fsaverage.mgh` with the per-vertex maps
+  `border_intensity`, `border_z`, `infra_mean_z`, `supra_mean_z`,
+  `infra_fraction` (each `.<method>`), `cortex_mean`, and `curv`.
 - `profiles_config.json`: the parameters of the run.
+
+## In vivo model comparison (T1w/T2w profiles)
+
+In vivo there is no manually placed border, so the models cannot be
+cross-validated. Instead, they are compared by how well the border keeps
+features of the T1w/T2w (myelin) profiles aligned across gyri and sulci
+(`border_aligned_profiles.py`), over a group of subjects. This tests
+plausibility and generalisation from ex vivo to in vivo, not accuracy.
+
+```bash
+HCP=/path/to/HCP          # <subject>/T1w/<subject> are the FreeSurfer runs
+OUT=/path/to/invivo_profiles
+python run_invivo_profiles.py $HCP $OUT --hcp --n-jobs 8
+```
+
+For each subject, this runs
+
+1. `compute_t1w_t2w.py`: the T1w/T2w ratio on the T1w grid
+   (`$OUT/t1w_t2w/<subject>`). It uses HCP's `T1w_acpc_dc_restore` and
+   `T2w_acpc_dc_restore` if present, else a FreeSurfer `-T2` run, else
+   `--t2` (registered with bbregister). Bias shared by T1w and T2w cancels
+   in the ratio, and the residual bias is removed with a low-order
+   polynomial fitted to the ratio in white matter (`--bias-order`,
+   `--no-bias-correction`). To use HCP's own `T1wDividedByT2w.nii.gz`
+   instead, pass `--volume "{subjects_dir}/{subject}/T1w/T1wDividedByT2w.nii.gz"`.
+2. `border_aligned_profiles.py` with the packaged models
+   (`$OUT/profiles/<subject>`). Use `--profile-args "--models-dir <dir>"` for
+   fitted models, or `--profile-args "--registration josa"` if the subjects
+   have `?h.josa.sphere.reg`.
+
+and then `group_profiles.py` (`$OUT/group`):
+
+- `summary.csv`: group mean/SD/median of each metric per method, axis,
+  and region (subjects are the unit of analysis; hemispheres are averaged),
+  and the paired difference from `--reference` (default:
+  `equidistance.global`) with Wilcoxon and FDR-corrected p-values.
+  `better` gives the direction of a better border for each metric.
+- `metrics_<axis>.png`, `mean_profiles.png`: whole-cortex metrics per
+  method and group mean gyral/sulcal profiles.
+- `fsaverage/lh.<map>.<method>.<mean|sd>.mgh`,
+  `lh.<map>.<method>-minus-<reference>.<diff|t>.mgh` (paired over
+  subjects), `lh.border_z.<method>.curv_corr.mgh` (correlation over
+  hemispheres of the border intensity and curvature; near 0 for a border
+  that follows the layers), and PNGs of all of these in `fsaverage/plots`
+  (same color limits for all methods of a map).
+
+Finished steps are skipped when rerunning. Each script can also be run on
+its own (see `--help`).
 
 ### Updating the models in cortech
 

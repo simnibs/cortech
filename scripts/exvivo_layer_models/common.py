@@ -185,16 +185,19 @@ def load_subject_hemisphere(
     subject, Taubin smooth them, and set up resampling from subject to
     fsaverage (`surf.registration.resample`).
 
-    Returns the subject and fsaverage hemispheres.
+    If `sphere_reg` is None, the registration is not loaded and the fsaverage
+    hemisphere is None. Returns the subject and fsaverage hemispheres.
     """
     surf = Hemisphere.from_freesurfer_subject_dir(
         subject_dir, hemi, inf=inf, registration=sphere_reg
     )
     for s in (surf.white, surf.pial, surf.inf):
-        if s is None:
+        if s is None or surf_smooth == 0:
             continue
         s.smooth_taubin(a=TAUBIN_A, b=TAUBIN_B, n_iter=surf_smooth, inplace=True)
 
+    if sphere_reg is None:  # no mapping to fsaverage
+        return surf, None
     fsavg = Hemisphere.from_freesurfer_subject_dir(
         "fsaverage", hemi, registration=fsaverage_reg
     )
@@ -238,6 +241,48 @@ def load_fitted_model(models_dir: Path, model: str, hemi: str) -> npt.NDArray:
     if method in SWEEP_METHODS and variant == "global":
         return np.loadtxt(d / "global_fraction.csv")
     raise ValueError(f"Unknown model {model}")
+
+
+# Model names (as used by load_fitted_model) that have a packaged model
+PACKAGED_MODELS = (
+    "equidistance.global",
+    "equivolume.global",
+    "equidistance",
+    "equivolume",
+    "linear_model",
+)
+
+
+def _packaged_model_key(model: str) -> tuple[str, str]:
+    method, _, variant = model.partition(".")
+    if model not in PACKAGED_MODELS:
+        raise ValueError(f"No packaged model {model} (available: {', '.join(PACKAGED_MODELS)})")
+    return method, "global" if variant == "global" else "local"
+
+
+def load_packaged_model(model: str, hemi: str, registration: str) -> npt.NDArray:
+    """Load a model shipped with cortech (cortech/models/<method>/<registration>)
+    on fsaverage `hemi`, in the same form as `load_fitted_model`.
+
+    `model` is named as in `load_fitted_model` and `registration` is
+    `spherical` (sphere.reg) or `josa` (josa.sphere.reg).
+    """
+    from cortech.models.model_utils import load_model
+
+    method, local = _packaged_model_key(model)
+    params = load_model(method, local, hemi, registration=registration)[f"{method}_{local}"]
+    return np.asarray(params).squeeze()  # global fraction as a scalar
+
+
+def packaged_model_smoothing(model: str, registration: str) -> tuple[int, int]:
+    """Surface (Taubin iterations) and curvature smoothing that a packaged
+    model has to be applied with (from cortech/bin/fit_layers.py)."""
+    from cortech.bin.fit_layers import CURVATURE_SMOOTHING, SURFACE_SMOOTHING
+
+    if (SURFACE_SMOOTHING["a"], SURFACE_SMOOTHING["b"]) != (TAUBIN_A, TAUBIN_B):
+        raise ValueError("Taubin step sizes in cortech/bin/fit_layers.py differ from common.py")
+    method, local = _packaged_model_key(model)
+    return SURFACE_SMOOTHING["n_iter"], CURVATURE_SMOOTHING[(method, local, registration)]
 
 
 def freesurfer_thickness(

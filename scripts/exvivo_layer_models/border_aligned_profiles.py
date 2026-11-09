@@ -65,16 +65,35 @@ the distance from the line are reported.
 
 Borders
 -------
-By default, borders are read from surf/?h.inf.<method> in the subject folder.
-`inf` refers to surf/?h.inf (e.g., the manually placed border).
+Borders come from one of three sources:
 
-With `--models-dir` (output of fit_layer_models.py) the borders are instead
-predicted with the final fitted models, in the same way as in the
-cross-validation of fit_layer_models.py, and the surfaces are smoothed as in
-process_exvivo_data.py. Methods are then models, i.e., `linear_model`,
-`equivolume`, `equidistance` (local models), `equivolume.global`,
-`equidistance.global`, or `inf` (surf/?h.inf). Note that a subject that was
-used to fit the models is evaluated in-sample.
+- Packaged models (default): the models shipped with cortech
+  (cortech/models/<method>/<--registration>). The surfaces and curvatures are
+  smoothed as in cortech/bin/fit_layers.py, i.e., with the smoothing each
+  model was fitted with.
+- `--models-dir` (output of fit_layer_models.py): the final fitted models,
+  applied in the same way as in the cross-validation of fit_layer_models.py,
+  with the surfaces smoothed as in process_exvivo_data.py. Note that a
+  subject that was used to fit the models is evaluated in-sample.
+- `--from-files`: surf/?h.inf.<method> in the subject folder (no smoothing).
+
+With models, methods are `linear_model`, `equivolume`, `equidistance` (local
+models), `equivolume.global`, `equidistance.global`, or `inf`. In all cases,
+`inf` refers to surf/?h.inf (e.g., the manually placed border), which does
+not exist for in vivo data.
+
+Maps on fsaverage
+-----------------
+Unless `--skip-fsaverage` is given, the following per-vertex maps are
+resampled to fsaverage (in `<out>/fsaverage`, with right hemispheres also
+mapped to lh; requires FreeSurfer) for group analyses (group_profiles.py):
+border_intensity.<method> (intensity at the border), border_z.<method>
+(z-scored as the profiles), infra_mean_z.<method> and supra_mean_z.<method>
+(mean z-scored intensity of the infra- and supragranular parts of the
+normalised profile), infra_fraction.<method> (border position projected onto
+the WM-pial line), and the method-independent cortex_mean (mean intensity on
+the WM-pial line) and curv (the H used for the gyral/sulcal split).
+Vertices outside the mask are NaN.
 
 See README.md for the outputs.
 """
@@ -99,15 +118,21 @@ from scipy.ndimage import map_coordinates
 import cortech
 from cortech import Hemisphere
 from common import (
+    PACKAGED_MODELS,
+    FsaverageOverlayWriter,
     load_fitted_model,
+    load_packaged_model,
     load_subject_hemisphere,
+    packaged_model_smoothing,
     predict_border,
     prepare_dir,
     save_overlay,
     write_config,
 )
 
-DEFAULT_METHODS = ["equidistance", "equivolume", "linear_model"]
+DEFAULT_FILE_METHODS = ["equidistance", "equivolume", "linear_model"]
+DEFAULT_MODEL_METHODS = list(PACKAGED_MODELS)
+REGISTRATION_FILES = {"spherical": "sphere.reg", "josa": "josa.sphere.reg"}
 METRICS = [
     "gyral_sulcal_shift",
     "gyral_sulcal_corr",
@@ -143,40 +168,55 @@ def border_surface_name(hemi: str, method: str) -> str:
     return f"{hemi}.inf" if method == "inf" else f"{hemi}.inf.{method}"
 
 
-def load_hemisphere(subject_dir: Path, hemi: str, methods: list[str], models: dict | None):
+def load_hemisphere(subject_dir: Path, hemi: str, methods: list[str], source: dict, to_fsaverage: bool):
     """Load white and pial surfaces and the border of each method.
 
-    Returns the hemisphere and a dict of border surfaces.
+    `source` is the border source (see `border_source`). Returns the
+    hemisphere, the fsaverage hemisphere (None if not needed), and a dict of
+    border surfaces.
     """
-    if models is None:
-        hemisphere = Hemisphere.from_freesurfer_subject_dir(subject_dir, hemi)
+    kind = source["kind"]
+    inf = "inf" if "inf" in methods else None
+    if kind == "files":
+        hemisphere, fsavg = load_subject_hemisphere(
+            subject_dir, hemi, source["sphere_reg"] if to_fsaverage else None, 0, fsaverage_reg="sphere.reg", inf=None
+        )
         borders = {
             m: cortech.Surface.from_freesurfer_subject_dir(subject_dir, border_surface_name(hemi, m))
             for m in methods
         }
     else:
-        config = models["config"]
+        if kind == "fitted":
+            config = source["config"]
+            sphere_reg, surf_smooth = config["sphere_reg"], config["surf_smooth"]
+
+            def get_model(m):
+                return load_fitted_model(source["dir"], m, hemi), config["curv_smooth"]
+
+        else:
+            reg = source["registration"]
+            sphere_reg = REGISTRATION_FILES[reg]
+            surf_smooth = packaged_model_smoothing(PACKAGED_MODELS[0], reg)[0]
+
+            def get_model(m):
+                return load_packaged_model(m, hemi, reg), packaged_model_smoothing(m, reg)[1]
+
         hemisphere, fsavg = load_subject_hemisphere(
-            subject_dir,
-            hemi,
-            config["sphere_reg"],
-            config["surf_smooth"],
-            fsaverage_reg="sphere.reg",
-            inf="inf" if "inf" in methods else None,
+            subject_dir, hemi, sphere_reg, surf_smooth, fsaverage_reg="sphere.reg", inf=inf
         )
         borders = {}
         for m in methods:
             if m == "inf":
                 borders[m] = hemisphere.inf
             else:
-                params = load_fitted_model(models["dir"], m, hemi)
-                vertices = predict_border(hemisphere, fsavg, params, m, config["curv_smooth"])
+                params, curv_smooth = get_model(m)
+                vertices = predict_border(hemisphere, fsavg, params, m, curv_smooth)
                 borders[m] = hemisphere.white.new(vertices)
 
     for m, b in borders.items():
         if b.n_vertices != hemisphere.white.n_vertices:
             raise ValueError(f"Border {m} does not have the same number of vertices as white")
-    return hemisphere, borders
+    return hemisphere, fsavg, borders
 
 
 def cortex_mask(subject_dir: Path, hemi: str, hemisphere: Hemisphere, min_thickness: float):
@@ -369,13 +409,20 @@ def region_metrics(axis, z, curv, area, gyral, sulcal, border_index, min_frac):
     )
 
 
-def border_diagnostics(white, border, pial):
-    """Fraction of the border projected onto the WM-pial line and the
-    distance of the border from the line."""
+def border_fraction(white, border, pial):
+    """Fraction of the border projected onto the WM-pial line (per vertex)
+    and the distance of the border from the line."""
     line = pial - white
     with np.errstate(invalid="ignore", divide="ignore"):
         frac = ((border - white) * line).sum(1) / (line**2).sum(1)
     off_line = np.linalg.norm(border - (white + frac[:, None] * line), axis=1)
+    return frac, off_line
+
+
+def border_diagnostics(white, border, pial):
+    """Median fraction of the border projected onto the WM-pial line and the
+    median and 95th percentile distance of the border from the line."""
+    frac, off_line = border_fraction(white, border, pial)
     return dict(
         median_border_fraction=np.nanmedian(frac),
         median_off_line_distance=np.nanmedian(off_line),
@@ -388,13 +435,15 @@ def border_diagnostics(white, border, pial):
 # ---------------------------------------------------------------------------
 
 
-def process_hemisphere(subject_dir, hemi, vol, vox2ras, args, models):
+def process_hemisphere(subject_dir, hemi, vol, vox2ras, args, source):
     """Sample profiles of all methods and compute their metrics.
 
     Returns metric rows, diagnostics rows, and a dict of results for plotting
-    and saving.
+    and saving (including per-vertex maps, `vertex_maps`, and the
+    hemisphere, which is set up to resample to fsaverage unless
+    `args.skip_fsaverage`).
     """
-    hemisphere, borders = load_hemisphere(subject_dir, hemi, args.methods, models)
+    hemisphere, _, borders = load_hemisphere(subject_dir, hemi, args.methods, source, not args.skip_fsaverage)
     mask = cortex_mask(subject_dir, hemi, hemisphere, args.min_thickness)
     curv = hemisphere.white.curvature(smooth_iter=args.curv_smooth).H
     mask &= np.isfinite(curv)
@@ -422,6 +471,13 @@ def process_hemisphere(subject_dir, hemi, vol, vox2ras, args, models):
     line = sample_profiles(vol, vox2ras, args.order, lambda s: line_positions(white[s], pial[s], t), n)
     z_mean, z_sd = np.nanmean(line), np.nanstd(line)
 
+    def full(x):  # per-vertex map with NaN outside the mask
+        y = np.full(len(mask), np.nan, dtype=np.float32)
+        y[mask] = x
+        return y
+
+    vertex_maps = {"cortex_mean": full(np.nanmean(line, 1)), "curv": full(curv)}
+
     axes = {
         "normalised": normalised_axis(args.n_infra, args.n_supra, args.trim),
         "distance": distance_axis(args.dist_max, args.dist_step),
@@ -440,6 +496,10 @@ def process_hemisphere(subject_dir, hemi, vol, vox2ras, args, models):
         )
         border = border_all[mask]
         diag_rows.append(dict(hemi=hemi, method=method, **border_diagnostics(white, border, pial)))
+        border_value = sample_volume(vol, vox2ras, border, args.order)
+        vertex_maps[f"border_intensity.{method}"] = full(border_value)
+        vertex_maps[f"border_z.{method}"] = full((border_value - z_mean) / z_sd)
+        vertex_maps[f"infra_fraction.{method}"] = full(border_fraction(white, border, pial)[0])
 
         positions = {
             "normalised": lambda s: normalised_positions(white[s], border[s], pial[s], axes["normalised"]),
@@ -448,6 +508,9 @@ def process_hemisphere(subject_dir, hemi, vol, vox2ras, args, models):
         for axis_name, axis in axes.items():
             z = (sample_profiles(vol, vox2ras, args.order, positions[axis_name], n) - z_mean) / z_sd
             results["profiles"][(method, axis_name)] = z
+            if axis_name == "normalised":
+                vertex_maps[f"infra_mean_z.{method}"] = full(np.nanmean(z[:, axis < 0], 1))
+                vertex_maps[f"supra_mean_z.{method}"] = full(np.nanmean(z[:, axis > 0], 1))
             for region_name, r in regions.items():
                 metrics = region_metrics(
                     axis, z[r], curv[r], area[r], gyral[r], sulcal[r], border_index[axis_name], min_frac
@@ -456,8 +519,32 @@ def process_hemisphere(subject_dir, hemi, vol, vox2ras, args, models):
                     dict(hemi=hemi, method=method, axis=axis_name, region=region_name, metric=k, value=v)
                     for k, v in metrics.items()
                 ]
-    results.update(z_mean=z_mean, z_sd=z_sd)
+    results.update(z_mean=z_mean, z_sd=z_sd, vertex_maps=vertex_maps, hemisphere=hemisphere)
     return metric_rows, diag_rows, results
+
+
+def mean_profiles(results, methods, min_frac):
+    """Area-weighted mean profiles (gyral, sulcal, all) and across-vertex SD
+    of each method and axis, for group averages."""
+    area, gyral, sulcal = results["area"], results["gyral"], results["sulcal"]
+    out = {f"{axis}_axis": a for axis, a in results["axes"].items()}
+    for method in methods:
+        for axis in results["axes"]:
+            z = results["profiles"][(method, axis)]
+            for group, name in ((gyral, "gyral"), (sulcal, "sulcal")):
+                out[f"{method}.{axis}.{name}"] = weighted_profile_stats(z[group], area[group], min_frac)[0]
+            out[f"{method}.{axis}.all"], out[f"{method}.{axis}.sd"] = weighted_profile_stats(z, area, min_frac)
+    return out
+
+
+def save_fsaverage_maps(hemi, results, out_dir):
+    """Resample the per-vertex maps to fsaverage (and rh to lh)."""
+    out_dir.mkdir(exist_ok=True)
+    surf = results["hemisphere"]
+    writer = FsaverageOverlayWriter(hemi)
+    for name, data in results["vertex_maps"].items():
+        writer.save(surf.registration.resample(data), out_dir, name)
+    writer.finalize()
 
 
 def plot_profiles(filename, results, methods, min_frac):
@@ -509,14 +596,31 @@ def print_summary(metric_rows):
         print("  ".join([k.ljust(w) for k, w in zip(key, widths)] + values))
 
 
-def main(args):
-    models = None
+def border_source(args) -> dict:
+    """Where the borders come from: packaged models, fitted models
+    (--models-dir), or surface files (--from-files)."""
+    if args.models_dir is not None and args.from_files:
+        raise ValueError("--models-dir and --from-files are mutually exclusive")
     if args.models_dir is not None:
         with open(args.models_dir / "fit_config.json") as f:
-            models = dict(dir=args.models_dir.resolve(), config=json.load(f)["processing"])
+            return dict(kind="fitted", dir=args.models_dir.resolve(), config=json.load(f)["processing"])
+    if args.from_files:
+        return dict(kind="files", sphere_reg=args.sphere_reg)
+    return dict(kind="packaged", registration=args.registration)
+
+
+def main(args):
+    source = border_source(args)
+    if args.methods is None:
+        args.methods = DEFAULT_FILE_METHODS if source["kind"] == "files" else DEFAULT_MODEL_METHODS
+    if source["kind"] == "packaged":
+        unknown = [m for m in args.methods if m != "inf" and m not in PACKAGED_MODELS]
+        if unknown:
+            raise ValueError(f"No packaged model for {unknown} (available: {list(PACKAGED_MODELS)} and inf)")
     subjects_dir = args.subjects_dir
     if subjects_dir is None:
-        subjects_dir = models["config"]["subjects_dir"] if models else os.environ.get("SUBJECTS_DIR")
+        fitted = source["kind"] == "fitted"
+        subjects_dir = source["config"]["subjects_dir"] if fitted else os.environ.get("SUBJECTS_DIR")
     if subjects_dir is None:
         raise ValueError("Specify --subjects-dir or set SUBJECTS_DIR")
     subject_dir = Path(subjects_dir) / args.subject
@@ -536,7 +640,12 @@ def main(args):
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     write_config(
         args.out / "profiles_config.json",
-        dict(config, subjects_dir=str(subjects_dir), hemis=hemis, processing=models and models["config"]),
+        dict(
+            config,
+            subjects_dir=str(subjects_dir),
+            hemis=hemis,
+            border_source={k: str(v) if isinstance(v, Path) else v for k, v in source.items()},
+        ),
     )
 
     metric_rows, diag_rows = [], []
@@ -544,10 +653,15 @@ def main(args):
         print(f"Processing {args.subject} ({hemi})")
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN depths
-            m, d, results = process_hemisphere(subject_dir, hemi, vol, image.affine, args, models)
+            m, d, results = process_hemisphere(subject_dir, hemi, vol, image.affine, args, source)
+            np.savez_compressed(
+                args.out / f"{hemi}.mean_profiles.npz", **mean_profiles(results, args.methods, args.min_bin / 100)
+            )
         metric_rows += m
         diag_rows += d
         plot_profiles(args.out / f"{hemi}.profiles.png", results, args.methods, args.min_bin / 100)
+        if not args.skip_fsaverage:
+            save_fsaverage_maps(hemi, results, args.out / "fsaverage")
         if args.save_profiles:
             np.savez_compressed(
                 args.out / f"{hemi}.profiles.npz",
@@ -574,10 +688,22 @@ def parse_args(argv=None):
     parser.add_argument(
         "--methods",
         nargs="+",
-        default=DEFAULT_METHODS,
-        help="Border methods: surf/?h.inf.<method>, or models with --models-dir; `inf` is surf/?h.inf (default: %(default)s).",
+        default=None,
+        help=(
+            f"Border methods: models ({', '.join(PACKAGED_MODELS)}; default: all), or with --from-files "
+            f"surf/?h.inf.<method> (default: {' '.join(DEFAULT_FILE_METHODS)}). `inf` is surf/?h.inf."
+        ),
     )
-    parser.add_argument("--models-dir", type=Path, help="Output folder of fit_layer_models.py. Predict the borders with these models.")
+    parser.add_argument(
+        "--registration",
+        default="spherical",
+        choices=tuple(REGISTRATION_FILES),
+        help="Packaged models to use: spherical (?h.sphere.reg) or josa (?h.josa.sphere.reg) (default: %(default)s).",
+    )
+    parser.add_argument("--models-dir", type=Path, help="Output folder of fit_layer_models.py. Predict the borders with these models instead of the packaged ones.")
+    parser.add_argument("--from-files", action="store_true", help="Read the borders from surf/?h.inf.<method> instead of predicting them.")
+    parser.add_argument("--sphere-reg", default="sphere.reg", help="With --from-files, registration to fsaverage for the fsaverage maps (default: %(default)s).")
+    parser.add_argument("--skip-fsaverage", action="store_true", help="Do not resample the per-vertex maps to fsaverage.")
     parser.add_argument("--annot", default="aparc", help="Parcellation (label/?h.<annot>.annot) for regional metrics (default: %(default)s).")
     parser.add_argument("--n-infra", type=int, default=20, help="Samples from WM to the border (default: %(default)s).")
     parser.add_argument("--n-supra", type=int, default=20, help="Samples from the border to pial, excluding the border (default: %(default)s).")

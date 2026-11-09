@@ -1,5 +1,5 @@
-"""Plotting of fsaverage (lh) overlays, used by plot_fsaverage_results.py and
-compute_thickness_cv.py. Requires pyvista and matplotlib.
+"""Plotting of fsaverage (lh) overlays, used by plot_fsaverage_results.py,
+compute_thickness_cov.py, and group_profiles.py. Requires pyvista and matplotlib.
 """
 
 import functools
