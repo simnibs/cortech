@@ -12,9 +12,17 @@ method, axis, region, and metric the group mean, SD, and median are
 reported, and each method is compared with `--reference` (paired over
 subjects): mean difference, Wilcoxon signed-rank p-value, and the
 Benjamini-Hochberg FDR corrected p-value (over the regions of each method,
-axis, and metric). `abs_gyral_sulcal_shift` (the absolute shift) is added as
-a metric, since a shift of zero is ideal. `better` gives the direction in
-which a metric indicates a border that follows the laminar features better.
+axis, and metric). `abs_gyral_sulcal_shift` and `abs_gyral_sulcal_shift_shape`
+(the absolute shifts) are added as metrics, since a shift of zero is ideal.
+`better` gives the direction in which a metric indicates a border that
+follows the laminar features better; metrics without a direction
+(gyral_sulcal_offset, n_gyral, n_sulcal, n_vertices) are not tested.
+
+shift_at_bound and shift_at_bound_shape are 1 for a hemisphere whose shift
+is at the bound of the search (see border_aligned_profiles.py). A subject
+counts as at the bound if any of its hemispheres is, so their group mean is
+the fraction of subjects at the bound. Shifts that are not identifiable
+(NaN) are left out, so `n` can be smaller than the number of subjects.
 
 Maps on fsaverage
 -----------------
@@ -22,9 +30,11 @@ The per-vertex maps on lh of fsaverage (lh and rh-on-lh) are averaged over
 the hemispheres of each subject, and the mean and SD over subjects are
 computed. For each method other than the reference, the mean paired
 difference from the reference and the paired t-statistic are computed.
-For border_z, the correlation over hemispheres of border_z and the
+For border_z and border_z_shape, the correlation over hemispheres with the
 curvature (curv) is also computed at each vertex: a border that follows
-the layers has intensity at the border that does not depend on the folding.
+the layers has intensity at the border that does not depend on the folding
+(border_z_shape has the curvature dependent offset removed, see
+border_aligned_profiles.py).
 Vertices outside the fsaverage cortex label are NaN.
 
 Outputs (in --out)
@@ -32,11 +42,13 @@ Outputs (in --out)
 - all_metrics.csv: metrics of all subjects (long format, with subject).
 - summary.csv: group statistics (see above).
 - metrics_<axis>.png: whole cortex metrics per method (lines connect the
-  methods of a subject).
+  methods of a subject). metrics_<axis>_shape.png: the same for the
+  offset-free (shape), derivative, and shift-bound metrics.
 - mean_profiles.png: group mean (+/- SEM over subjects) gyral and sulcal
-  profiles of each method on both axes.
+  profiles of each method on both axes, the across-vertex SD, and (if
+  available) the shape profiles (offset removed) on the distance axis.
 - fsaverage/lh.<map>.<mean|sd>.mgh, lh.<map>-minus-<reference>.<diff|t>.mgh,
-  lh.border_z.<method>.curv_corr.mgh, and plots/*.png of the same name
+  lh.<border_z|border_z_shape>.<method>.curv_corr.mgh, and plots/*.png of the same name
   (unless --skip-plots).
 - group_config.json: the inputs.
 """
@@ -60,7 +72,9 @@ from scipy.stats import wilcoxon
 
 from common import RH_ON_LH, fsaverage_dir, load_overlay, prepare_dir, save_overlay, write_config
 
-# Direction in which a metric is better (border follows laminar features)
+# Direction in which a metric is better (border follows laminar features).
+# Metrics that are not listed (or listed with "") have no direction and are
+# not compared between methods.
 BETTER = {
     "abs_gyral_sulcal_shift": "lower",
     "gyral_sulcal_shift": "closer to 0",
@@ -69,7 +83,27 @@ BETTER = {
     "within_sd": "lower",
     "border_curv_slope": "lower",
     "profile_curv_slope": "lower",
+    "shift_at_bound": "lower",
+    "abs_gyral_sulcal_shift_shape": "lower",
+    "gyral_sulcal_shift_shape": "closer to 0",
+    "shift_at_bound_shape": "lower",
+    "gyral_sulcal_corr_shape": "higher",
+    "gyral_sulcal_rms_shape": "lower",
+    "border_curv_slope_shape": "lower",
+    "profile_curv_slope_shape": "lower",
+    "gyral_sulcal_rms_deriv": "lower",
+    "border_curv_slope_deriv": "lower",
+    "profile_curv_slope_deriv": "lower",
+    "gyral_sulcal_offset": "",
+    "n_gyral": "",
+    "n_sulcal": "",
+    "n_vertices": "",
 }
+# Shift metrics and their absolute value (added as a metric)
+ABS_METRICS = {"gyral_sulcal_shift": "abs_gyral_sulcal_shift", "gyral_sulcal_shift_shape": "abs_gyral_sulcal_shift_shape"}
+# Flags that are combined over hemispheres with max (a subject is at the
+# bound if any hemisphere is), and the shift they belong to
+BOUND_METRICS = {"shift_at_bound": "gyral_sulcal_shift", "shift_at_bound_shape": "gyral_sulcal_shift_shape"}
 PLOT_METRICS = [
     "abs_gyral_sulcal_shift",
     "gyral_sulcal_rms",
@@ -78,11 +112,35 @@ PLOT_METRICS = [
     "profile_curv_slope",
     "gyral_sulcal_corr",
 ]
+SHAPE_PLOT_METRICS = [
+    "abs_gyral_sulcal_shift_shape",
+    "shift_at_bound",
+    "shift_at_bound_shape",
+    "gyral_sulcal_rms_shape",
+    "border_curv_slope_shape",
+    "profile_curv_slope_shape",
+    "gyral_sulcal_rms_deriv",
+    "border_curv_slope_deriv",
+    "profile_curv_slope_deriv",
+    "gyral_sulcal_corr_shape",
+    "gyral_sulcal_offset",
+    "n_gyral",
+]
 # Categorical colors, assigned to methods in a fixed order
 METHOD_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 GYRAL_SULCAL_COLORS = {"gyral": "#2a78d6", "sulcal": "#eb6834"}
 # Maps written by border_aligned_profiles.py (per method, and independent of it)
-METHOD_MAPS = ["border_intensity", "border_z", "infra_mean_z", "supra_mean_z", "infra_fraction"]
+METHOD_MAPS = [
+    "border_intensity",
+    "border_z",
+    "border_z_shape",
+    "border_dz",
+    "infra_mean_z",
+    "supra_mean_z",
+    "infra_fraction",
+]
+# Maps whose correlation with curvature over hemispheres is computed
+CURV_CORR_MAPS = ["border_z", "border_z_shape"]
 COMMON_MAPS = ["cortex_mean", "curv"]
 
 
@@ -124,18 +182,22 @@ def read_metrics(subject_dirs: dict[str, Path]) -> list[dict]:
                 r = dict(subject=subject, **r)
                 r["value"] = float(r["value"])
                 rows.append(r)
-                if r["metric"] == "gyral_sulcal_shift":
-                    rows.append(dict(r, metric="abs_gyral_sulcal_shift", value=abs(r["value"])))
+                if r["metric"] in ABS_METRICS:
+                    rows.append(dict(r, metric=ABS_METRICS[r["metric"]], value=abs(r["value"])))
     return rows
 
 
 def subject_means(rows: list[dict]) -> dict[tuple, dict[str, float]]:
-    """{(method, axis, region, metric): {subject: mean over hemispheres}}"""
+    """{(method, axis, region, metric): {subject: mean over hemispheres}}
+    (the maximum for BOUND_METRICS)."""
     values = defaultdict(lambda: defaultdict(list))
     for r in rows:
         if np.isfinite(r["value"]):
             values[(r["method"], r["axis"], r["region"], r["metric"])][r["subject"]].append(r["value"])
-    return {k: {s: float(np.mean(v)) for s, v in d.items()} for k, d in values.items()}
+    return {
+        k: {s: float(np.max(v) if k[3] in BOUND_METRICS else np.mean(v)) for s, v in d.items()}
+        for k, d in values.items()
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -194,7 +256,7 @@ def summarize(means: dict, methods: list[str], reference: str) -> list[dict]:
             p_wilcoxon=np.nan,
         )
         ref = means.get((reference, axis, region, metric))
-        if method != reference and ref is not None:
+        if method != reference and ref is not None and BETTER.get(metric):
             row["n_paired"], row["diff_vs_reference"], row["p_wilcoxon"] = paired_test(values, ref)
         rows.append(row)
 
@@ -219,14 +281,32 @@ def write_rows(filename: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
+PRINT_METRICS = PLOT_METRICS + [
+    "abs_gyral_sulcal_shift_shape",
+    "gyral_sulcal_rms_shape",
+    "border_curv_slope_shape",
+    "profile_curv_slope_shape",
+    "border_curv_slope_deriv",
+    "gyral_sulcal_offset",
+]
+
+
 def print_summary(summary: list[dict], axis: str = "distance") -> None:
+    lookup = {(r["method"], r["axis"], r["region"], r["metric"]): r for r in summary}
     print(f"Whole cortex ({axis} axis), mean over subjects (difference from {summary[0]['reference']}, FDR p):")
-    for metric in PLOT_METRICS:
-        print(f"  {metric} ({BETTER[metric]} is better)")
+    for metric in PRINT_METRICS:
+        better = BETTER.get(metric)
+        print(f"  {metric}" + (f" ({better} is better)" if better else ""))
         for r in summary:
             if r["region"] == "cortex" and r["axis"] == axis and r["metric"] == metric:
                 diff = "" if np.isnan(r["diff_vs_reference"]) else f"  ({r['diff_vs_reference']:+.4f}, p={r['p_fdr']:.2g})"
-                print(f"    {r['method']:<22}{r['mean']:.4f}{diff}")
+                bound = ""
+                shift = metric.removeprefix("abs_")
+                flag = next((b for b, s in BOUND_METRICS.items() if s == shift), None)
+                if flag is not None:
+                    b = lookup.get((r["method"], axis, "cortex", flag))
+                    bound = f"  [at bound: {b['mean']:.0%} of {b['n']}]" if b is not None else ""
+                print(f"    {r['method']:<22}{r['mean']:.4f}{diff}{bound}")
 
 
 # ---------------------------------------------------------------------------
@@ -238,11 +318,16 @@ def method_colors(methods: list[str]) -> dict[str, str]:
     return {m: METHOD_COLORS[i % len(METHOD_COLORS)] for i, m in enumerate(methods)}
 
 
-def plot_metrics(filename: Path, means: dict, methods: list[str], axis: str) -> None:
+def plot_metrics(filename: Path, means: dict, methods: list[str], axis: str, metrics: list[str] = PLOT_METRICS) -> None:
     colors = method_colors(methods)
-    fig, axes = plt.subplots(2, 3, figsize=(15, 8), squeeze=False)
+    n_cols = min(3, len(metrics))
+    n_rows = int(np.ceil(len(metrics) / n_cols))
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(5 * n_cols, 4 * n_rows), squeeze=False)
+    for ax in axes.ravel()[len(metrics) :]:
+        ax.set_visible(False)
     x = np.arange(len(methods))
-    for ax, metric in zip(axes.ravel(), PLOT_METRICS):
+    subjects = []
+    for ax, metric in zip(axes.ravel(), metrics):
         per_method = [means.get((m, axis, "cortex", metric), {}) for m in methods]
         subjects = sorted(set().union(*per_method))
         values = np.array([[pm.get(s, np.nan) for pm in per_method] for s in subjects])
@@ -266,13 +351,14 @@ def plot_metrics(filename: Path, means: dict, methods: list[str], axis: str) -> 
                 zorder=2,
             )
         ax.set_xticks(x, methods, rotation=30, ha="right")
-        ax.set_title(f"{metric} ({BETTER[metric]} is better)", fontsize=10)
+        better = BETTER.get(metric)
+        ax.set_title(f"{metric} ({better} is better)" if better else metric, fontsize=10)
         ax.grid(axis="y", color="#e0dfda", linewidth=0.6)
         ax.set_axisbelow(True)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
     fig.suptitle(f"Whole cortex, {axis} axis (n = {len(subjects)} subjects)")
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.3 / fig.get_figheight()))
     fig.savefig(filename, dpi=150)
     plt.close(fig)
 
@@ -290,7 +376,9 @@ def read_mean_profiles(subject_dirs: dict[str, Path], methods: list[str]):
             axes = {a: data[0][f"{a}_axis"] for a in ("normalised", "distance")}
         for m in methods:
             for a in axes:
-                for g in ("gyral", "sulcal", "all", "sd"):
+                for g in ("gyral", "sulcal", "all", "sd", "gyral_shape", "sulcal_shape"):
+                    if not all(f"{m}.{a}.{g}" in x for x in data):  # older outputs have no shape profiles
+                        continue
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore", RuntimeWarning)
                         profiles[(m, a, g)].append(np.nanmean([x[f"{m}.{a}.{g}"] for x in data], 0))
@@ -298,24 +386,37 @@ def read_mean_profiles(subject_dirs: dict[str, Path], methods: list[str]):
 
 
 def plot_mean_profiles(filename: Path, axes: dict, profiles: dict, methods: list[str]) -> None:
+    """Rows: gyral/sulcal profiles on the normalised and distance axes,
+    across-vertex SD, and (if every method has them) gyral/sulcal shape
+    profiles on the distance axis."""
     labels = {"normalised": "normalised depth (WM -1, border 0, pial 1)", "distance": "distance from border (mm)"}
-    fig, ax = plt.subplots(3, len(methods), figsize=(4 * len(methods), 10), squeeze=False, sharey="row")
+    shape = all(len(profiles.get((m, "distance", f"{g}_shape"), [])) for m in methods for g in GYRAL_SULCAL_COLORS)
+    n_rows = 4 if shape else 3
+    fig, ax = plt.subplots(
+        n_rows, len(methods), figsize=(4 * len(methods), 3.3 * n_rows), squeeze=False, sharey="row"
+    )
+
+    def gyral_sulcal(a, axis_name, suffix=""):
+        for g, color in GYRAL_SULCAL_COLORS.items():
+            p = profiles[(m, axis_name, g + suffix)]
+            mean = np.nanmean(p, 0)
+            sem = np.nanstd(p, 0, ddof=1) / np.sqrt(np.isfinite(p).sum(0)) if len(p) > 1 else 0 * mean
+            a.fill_between(axes[axis_name], mean - sem, mean + sem, color=color, alpha=0.25, linewidth=0)
+            a.plot(axes[axis_name], mean, color=color, linewidth=2, label=g)
+        a.set_xlabel(labels[axis_name])
+        a.set_xlim(axes[axis_name][0], axes[axis_name][-1])
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         for col, m in enumerate(methods):
             for row, a in enumerate(("normalised", "distance")):
-                for g, color in GYRAL_SULCAL_COLORS.items():
-                    p = profiles[(m, a, g)]
-                    mean = np.nanmean(p, 0)
-                    sem = np.nanstd(p, 0, ddof=1) / np.sqrt(np.isfinite(p).sum(0)) if len(p) > 1 else 0 * mean
-                    ax[row, col].fill_between(axes[a], mean - sem, mean + sem, color=color, alpha=0.25, linewidth=0)
-                    ax[row, col].plot(axes[a], mean, color=color, linewidth=2, label=g)
-                ax[row, col].set_xlabel(labels[a])
-                ax[row, col].set_xlim(axes[a][0], axes[a][-1])
+                gyral_sulcal(ax[row, col], a)
             sd = np.nanmean(profiles[(m, "distance", "sd")], 0)
             ax[2, col].plot(axes["distance"], sd, color="#2c2c2a", linewidth=2)
             ax[2, col].set_xlabel(labels["distance"])
             ax[2, col].set_xlim(axes["distance"][0], axes["distance"][-1])
+            if shape:
+                gyral_sulcal(ax[3, col], "distance", "_shape")
             ax[0, col].set_title(m)
             for a in ax[:, col]:
                 a.axvline(0, color="#73726c", linestyle="--", linewidth=0.8)
@@ -325,8 +426,10 @@ def plot_mean_profiles(filename: Path, axes: dict, profiles: dict, methods: list
     ax[0, 0].set_ylabel("z-scored intensity")
     ax[1, 0].set_ylabel("z-scored intensity")
     ax[2, 0].set_ylabel("across-vertex SD")
+    if shape:
+        ax[3, 0].set_ylabel("z minus WM-pial line mean")
     ax[0, 0].legend(frameon=False)
-    n = len(next(iter(profiles.values())))
+    n = len(profiles[(methods[0], "distance", "gyral")])
     fig.suptitle(f"Group mean profiles (+/- SEM, n = {n} subjects)")
     fig.tight_layout()
     fig.savefig(filename, dpi=150)
@@ -416,7 +519,7 @@ def group_maps(subject_dirs, methods, reference, out_dir: Path) -> dict[str, npt
                 diff = x - ref_means
                 maps[f"{name}-minus-{reference}.diff"] = mean_sd(diff)[0]
                 maps[f"{name}-minus-{reference}.t"] = paired_t(diff)
-            if measure == "border_z" and hemi_subjects == curv_subjects:
+            if measure in CURV_CORR_MAPS and hemi_subjects == curv_subjects:
                 maps[f"{name}.curv_corr"] = row_correlation(hemis, curv_hemis)
 
     for stem, data in maps.items():
@@ -455,11 +558,12 @@ def plot_group_maps(maps: dict[str, npt.NDArray], methods: list[str], reference:
                 clim = symmetric(stems)
                 for s in stems:
                     plot(s, clim, cmap="RdBu")  # reversed by plot_overlay: red is positive
-    stems = [f"border_z.{m}.curv_corr" for m in methods if f"border_z.{m}.curv_corr" in maps]
-    if stems:
-        clim = symmetric(stems)
-        for s in stems:
-            plot(s, clim, cmap="RdBu")
+    for measure in CURV_CORR_MAPS:
+        stems = [f"{measure}.{m}.curv_corr" for m in methods if f"{measure}.{m}.curv_corr" in maps]
+        if stems:
+            clim = symmetric(stems)
+            for s in stems:
+                plot(s, clim, cmap="RdBu")
 
 
 # ---------------------------------------------------------------------------
@@ -495,6 +599,9 @@ def main(args):
     if not args.skip_plots:
         for axis in ("normalised", "distance"):
             plot_metrics(out / f"metrics_{axis}.png", means, methods, axis)
+            shape_metrics = [m for m in SHAPE_PLOT_METRICS if any(k[3] == m for k in means)]
+            if shape_metrics:  # not for outputs of older versions
+                plot_metrics(out / f"metrics_{axis}_shape.png", means, methods, axis, shape_metrics)
         axes, profiles = read_mean_profiles(subject_dirs, methods)
         if axes is not None:
             plot_mean_profiles(out / "mean_profiles.png", axes, profiles, methods)

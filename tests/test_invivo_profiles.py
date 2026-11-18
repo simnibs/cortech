@@ -55,7 +55,15 @@ def test_vertex_maps(scripts, tmp_path):
 
     expected = {"cortex_mean", "curv"} | {
         f"{m}.{method}"
-        for m in ("border_intensity", "border_z", "infra_fraction", "infra_mean_z", "supra_mean_z")
+        for m in (
+            "border_intensity",
+            "border_z",
+            "border_z_shape",
+            "border_dz",
+            "infra_fraction",
+            "infra_mean_z",
+            "supra_mean_z",
+        )
         for method in ("equidistance", "noisy", "true")
     }
     assert set(maps) == expected
@@ -154,10 +162,34 @@ def test_group_profiles(scripts, tmp_path, monkeypatch):
     assert (fs / "lh.cortex_mean.mean.mgh").exists()
     assert not (fs / "lh.border_z.equidistance-minus-equidistance.diff.mgh").exists()
 
+    # New metrics: tested if they have a direction, not otherwise
+    for metric in ("border_curv_slope_shape", "gyral_sulcal_rms_deriv", "abs_gyral_sulcal_shift_shape", "shift_at_bound"):
+        r = summary[("true", "distance", "cortex", metric)]
+        assert r["better"] and int(float(r["n_paired"])) == 6, metric
+    for metric in ("gyral_sulcal_offset", "n_gyral", "n_vertices"):
+        r = summary[("true", "distance", "cortex", metric)]
+        assert r["better"] == "" and np.isnan(float(r["p_wilcoxon"])), metric
+    assert 0 <= float(summary[("true", "distance", "cortex", "shift_at_bound")]["mean"]) <= 1
+
     # Plots of metrics and profiles (no pyvista needed)
     gp.main(gp.parse_args([str(profiles), "--out", str(tmp_path / "g2"), "--skip-fsaverage"]))
-    assert (tmp_path / "g2" / "metrics_distance.png").exists()
-    assert (tmp_path / "g2" / "mean_profiles.png").exists()
+    for f in ("metrics_distance.png", "metrics_distance_shape.png", "metrics_normalised_shape.png", "mean_profiles.png"):
+        assert (tmp_path / "g2" / f).exists()
+    axes, mean_profiles = gp.read_mean_profiles(gp.find_subjects(profiles, None), methods)
+    assert mean_profiles[("true", "distance", "gyral_shape")].shape == (6, len(axes["distance"]))
+
+
+def test_subject_means(scripts):
+    gp = scripts["group_profiles"]
+    rows = [
+        dict(subject="s", hemi=h, method="m", axis="distance", region="cortex", metric=metric, value=v)
+        for h, v in (("lh", 0.0), ("rh", 1.0))
+        for metric in ("shift_at_bound", "gyral_sulcal_rms")
+    ]
+    means = gp.subject_means(rows)
+    # A subject is at the bound if any hemisphere is; other metrics are averaged
+    assert means[("m", "distance", "cortex", "shift_at_bound")] == {"s": 1.0}
+    assert means[("m", "distance", "cortex", "gyral_sulcal_rms")] == {"s": 0.5}
 
 
 def test_fdr(scripts):

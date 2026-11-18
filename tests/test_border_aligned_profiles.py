@@ -40,9 +40,25 @@ def f_true(x):
     return 0.5 + F_AMP * np.sin(2 * np.pi * x / L)
 
 
-def make_subject(root: Path, real_ras: bool = True):
-    """Write surfaces, labels, and an intensity volume. Returns the subject
-    folder, the volume filename, and the white vertex x coordinates."""
+def white_mean_curvature(x):
+    """Mean curvature of the white surface (positive in sulci), i.e., half
+    the curvature of the sine (the sheet is flat along y)."""
+    w = 2 * np.pi / L
+    dz = A * w * np.cos(w * x)
+    d2z = -A * w**2 * np.sin(w * x)
+    return 0.5 * d2z / (1 + dz**2) ** 1.5
+
+
+def band_intensity(depth, x0):
+    """Background 1 and a band of intensity 3 at f_true(x0) * T from white."""
+    return 1 + 2 * np.exp(-((depth - f_true(x0) * T) ** 2) / (2 * SIGMA**2))
+
+
+def make_subject(root: Path, real_ras: bool = True, intensity=band_intensity):
+    """Write surfaces, labels, and an intensity volume. `intensity(depth,
+    x0)` gives the intensity at `depth` (mm) from the white surface along the
+    normal at the closest white point, whose x coordinate is x0. Returns the
+    subject folder, the volume filename, and the white vertex x coordinates."""
     rng = np.random.default_rng(0)
     sub = root / "sub"
     (sub / "surf").mkdir(parents=True)
@@ -81,8 +97,8 @@ def make_subject(root: Path, real_ras: bool = True):
         sub / "label" / "lh.parc.annot", (x >= L).astype(int), ctab, [b"first", b"second"], fill_ctab=True
     )
 
-    # Volume: background 1 and a band of intensity 3 at f_true(x0) * T from
-    # the white surface, where x0 is the closest point on the white surface
+    # Volume: intensity(depth, x0), where x0 is the closest point on the
+    # white surface
     voxel = 0.1
     origin = np.array([-1.0, -1.0, -A - 1.0])
     shape = (int((X_MAX + 2) / voxel), int((Y_MAX + 2) / voxel), int((2 * A + T + 2) / voxel))
@@ -93,7 +109,7 @@ def make_subject(root: Path, real_ras: bool = True):
     z0, n0 = white_curve(x0)
     _, i = cKDTree(np.stack([x0, z0], 1)).query(np.stack([px, pz], 1))
     depth = (px - x0[i]) * n0[i, 0] + (pz - z0[i]) * n0[i, 1]
-    band = 1 + 2 * np.exp(-((depth - f_true(x0[i]) * T) ** 2) / (2 * SIGMA**2))
+    band = intensity(depth, x0[i])
     vol = np.repeat(band.reshape(shape[0], 1, shape[2]), shape[1], axis=1).astype(np.float32)
     affine = np.diag([voxel, voxel, voxel, 1.0])
     affine[:3, 3] = origin
@@ -111,7 +127,7 @@ def bap():
         sys.path.remove(str(SCRIPT_DIR))
 
 
-def run(bap, sub, volume, out):
+def run(bap, sub, volume, out, extra=(), methods=("equidistance", "noisy", "true")):
     args = bap.parse_args(
         [
             "--subjects-dir", str(sub.parent),
@@ -119,11 +135,12 @@ def run(bap, sub, volume, out):
             "--volume", str(volume),
             "--out", str(out),
             "--hemis", "lh",
-            "--methods", "equidistance", "noisy", "true",
+            "--methods", *methods,
             "--from-files",
             "--skip-fsaverage",
             "--annot", "parc",
             "--save-profiles",
+            *extra,
         ]
     )  # fmt: skip
     bap.main(args)
@@ -188,3 +205,147 @@ def test_surface_ras_without_geometry(bap, tmp_path):
     sub, volume, _ = make_subject(tmp_path, real_ras=False)
     with pytest.raises(ValueError, match="volume geometry"):
         run(bap, sub, volume, tmp_path / "out")
+
+
+# ---------------------------------------------------------------------------
+# Shift search and offset-free metrics
+# ---------------------------------------------------------------------------
+
+OLD_SHIFT_SEARCH = [
+    "--min-overlap", "0",
+    "--max-shift-distance", "1.5",
+    "--max-shift-normalised", "1",
+    "--min-peak-contrast", "0",
+]  # fmt: skip
+
+
+def cortex_metrics(m, method, axis):
+    return {k[3]: v for k, v in m.items() if k[:3] == (method, axis, "cortex")}
+
+
+def test_offset_is_not_a_shift(bap, tmp_path):
+    """The band follows the true border, plus an intensity offset that is
+    uniform over depth and proportional to H. The plain metrics penalise the
+    true border for the offset, the shape metrics do not."""
+
+    def intensity(depth, x0):
+        return band_intensity(depth, x0) + 8 * white_mean_curvature(x0)
+
+    sub, volume, _ = make_subject(tmp_path, intensity=intensity)
+    run(bap, sub, volume, tmp_path / "out", methods=("equidistance", "true"))
+    m = read_metrics(tmp_path / "out" / "metrics.csv")
+    true = cortex_metrics(m, "true", "distance")
+    equi = cortex_metrics(m, "equidistance", "distance")
+
+    assert true["border_curv_slope"] > 5
+    assert true["border_curv_slope_shape"] < 0.02 * true["border_curv_slope"]
+    assert abs(true["gyral_sulcal_shift_shape"]) < 0.05
+    assert true["gyral_sulcal_rms_shape"] < 0.05 < 1 < true["gyral_sulcal_rms"]
+    assert true["profile_curv_slope_shape"] < 0.1
+    assert true["border_curv_slope_deriv"] < 0.5
+    # The shape metrics still detect the misplaced equidistance border
+    assert equi["border_curv_slope_shape"] > 10 * true["border_curv_slope_shape"]
+    assert equi["gyral_sulcal_shift_shape"] < -0.4
+    # The offset is border independent (gyri are darker here, as H < 0)
+    assert true["gyral_sulcal_offset"] == pytest.approx(equi["gyral_sulcal_offset"])
+    assert true["gyral_sulcal_offset"] < -1
+
+
+def test_featureless_ramp(bap, tmp_path):
+    """A linear WM-pial ramp has no laminar feature to align. On the distance
+    axis, the profiles of any border are linear, correlate perfectly at every
+    shift, and the shift is not identifiable."""
+    sub, volume, _ = make_subject(tmp_path, intensity=lambda depth, x0: 1 + depth / T)
+    run(bap, sub, volume, tmp_path / "new", methods=("equidistance", "true"))
+    run(bap, sub, volume, tmp_path / "old", methods=("equidistance", "true"), extra=OLD_SHIFT_SEARCH)
+    new = read_metrics(tmp_path / "new" / "metrics.csv")
+    old = read_metrics(tmp_path / "old" / "metrics.csv")
+
+    for method in ("equidistance", "true"):
+        m = cortex_metrics(new, method, "distance")
+        assert np.isnan(m["gyral_sulcal_shift"]) and np.isnan(m["shift_at_bound"])
+        assert np.isnan(m["gyral_sulcal_shift_shape"])
+        # The old search returns a shift (determined by numerical noise)
+        assert np.isfinite(cortex_metrics(old, method, "distance")["gyral_sulcal_shift"])
+        # The derivative is constant, so it does not depend on curvature
+        assert m["border_curv_slope_deriv"] < 0.05
+
+    # On the normalised axis, the true border (at different fractions in gyri
+    # and sulci) gives profiles with different slopes on either side of the
+    # border, whose correlation increases with the shift up to the bound of
+    # the search: the old search ends at its bound (0.9, half the profile),
+    # the new one at --max-shift-normalised, which shift_at_bound flags.
+    m_old = cortex_metrics(old, "true", "normalised")
+    m_new = cortex_metrics(new, "true", "normalised")
+    assert m_old["gyral_sulcal_shift"] == pytest.approx(0.9)
+    assert m_old["shift_at_bound"] == 1
+    assert m_new["gyral_sulcal_shift"] == pytest.approx(0.5)
+    assert m_new["shift_at_bound"] == 1
+
+
+def test_known_shift(bap, tmp_path):
+    """The band is displaced by s towards WM in gyri and by s towards pial
+    in sulci (relative to the true border), i.e., a shift of 2s."""
+    s = 0.2
+
+    def intensity(depth, x0):
+        displacement = s * np.clip(3 * np.sin(2 * np.pi * x0 / L), -1, 1)  # +s in gyri, -s in sulci
+        center = f_true(x0) * T - displacement
+        return 1 + 2 * np.exp(-((depth - center) ** 2) / (2 * SIGMA**2))
+
+    sub, volume, _ = make_subject(tmp_path, intensity=intensity)
+    run(bap, sub, volume, tmp_path / "out", methods=("true",))
+    m = cortex_metrics(read_metrics(tmp_path / "out" / "metrics.csv"), "true", "distance")
+    assert m["gyral_sulcal_shift"] == pytest.approx(2 * s, abs=0.03)
+    assert m["shift_at_bound"] == 0
+    assert m["gyral_sulcal_shift_shape"] == pytest.approx(2 * s, abs=0.03)
+    assert m["shift_at_bound_shape"] == 0
+
+
+def test_profile_shift(bap):
+    axis = np.arange(-1.5, 1.5 + 1e-9, 0.05)
+
+    def bump(c):
+        return np.exp(-((axis - c) ** 2) / (2 * 0.2**2))
+
+    # sulcal(x + s) = gyral(x)
+    shift, corr, at_bound = bap.profile_shift(axis, bump(0.0), bump(0.3), max_shift=1.0, min_overlap=0.6)
+    assert shift == pytest.approx(0.3, abs=0.01) and corr > 0.99 and at_bound == 0
+    # A shift beyond the search range ends at the bound
+    shift, _, at_bound = bap.profile_shift(axis, bump(-0.5), bump(0.5), max_shift=0.5)
+    assert shift == pytest.approx(0.5) and at_bound == 1
+    # The overlap requirement limits the search before max_shift
+    shift, _, at_bound = bap.profile_shift(axis, bump(-0.5), bump(0.5), max_shift=1.5, min_overlap=0.8)
+    assert shift == pytest.approx(0.6) and at_bound == 1  # 20% of 61 samples: 12 lags
+    # No lag can be evaluated
+    g, s = bump(0.0), bump(0.0)
+    g[30:], s[:30] = np.nan, np.nan
+    assert np.isnan(bap.profile_shift(axis, g, s, min_overlap=0.6)).all()
+    # Featureless (linear) profiles
+    shift, corr, at_bound = bap.profile_shift(axis, axis, 2 * axis + 1, min_contrast=1e-3)
+    assert np.isnan(shift) and np.isnan(at_bound) and corr == pytest.approx(1)
+
+
+def test_depth_derivative(bap):
+    axis = np.linspace(0, 1, 11)
+    z = np.stack([axis**2, axis**2])
+    z[1, 5] = np.nan
+    dz = bap.depth_derivative(z, axis)
+    assert np.isnan(dz[:, [0, -1]]).all()
+    assert np.allclose(dz[0, 1:-1], 2 * axis[1:-1])
+    assert np.isnan(dz[1, [4, 5, 6]]).all() and np.isfinite(dz[1, [3, 7]]).all()
+
+
+def test_curv_quantile_scope(bap, tmp_path):
+    sub, volume, _ = make_subject(tmp_path)
+    run(bap, sub, volume, tmp_path / "cortex", methods=("true",))
+    run(bap, sub, volume, tmp_path / "region", methods=("true",), extra=["--curv-quantile-scope", "region"])
+    for scope in ("cortex", "region"):
+        m = read_metrics(tmp_path / scope / "metrics.csv")
+        for region in ("cortex", "first", "second"):
+            for group in ("n_gyral", "n_sulcal"):
+                assert 0.1 < m[("true", "distance", region, group)] < 0.4
+    # Whole cortex metrics do not depend on the scope
+    c = read_metrics(tmp_path / "cortex" / "metrics.csv")
+    r = read_metrics(tmp_path / "region" / "metrics.csv")
+    assert c[("true", "distance", "cortex", "within_sd")] == r[("true", "distance", "cortex", "within_sd")]

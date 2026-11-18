@@ -1,5 +1,6 @@
 """Helpers shared by the scripts in this folder."""
 
+import csv
 import datetime
 import json
 import os
@@ -285,6 +286,188 @@ def packaged_model_smoothing(model: str, registration: str) -> tuple[int, int]:
     return SURFACE_SMOOTHING["n_iter"], CURVATURE_SMOOTHING[(method, local, registration)]
 
 
+# ---------------------------------------------------------------------------
+# Model sources: where border models and their smoothing come from
+# ---------------------------------------------------------------------------
+
+REGISTRATION_FILES = {"spherical": "sphere.reg", "josa": "josa.sphere.reg"}
+# Model names in best_models.csv (sweep_smoothing.py) of the names used here
+BEST_MODELS_NAMES = {
+    "linear_model": "linear_model",
+    **{m: f"{m}.local" for m in SWEEP_METHODS},
+    **{f"{m}.global": f"{m}.global" for m in SWEEP_METHODS},
+}
+
+
+def _read_fit_config(models_dir: Path) -> dict:
+    filename = Path(models_dir) / "fit_config.json"
+    if not filename.exists():
+        raise FileNotFoundError(f"{filename} not found. Is {models_dir} the output of fit_layer_models.py?")
+    with open(filename) as f:
+        return json.load(f)
+
+
+def model_source(
+    models_dir: os.PathLike | None = None,
+    best_models: os.PathLike | None = None,
+    loo_models_dir: os.PathLike | None = None,
+    registration: str = "spherical",
+) -> dict:
+    """Describe where border models (and the smoothing they are applied with)
+    come from. At most one of the arguments other than `registration` may be
+    given:
+
+    - nothing: the models shipped with cortech (`registration`), with the
+      smoothing in cortech/bin/fit_layers.py.
+    - `models_dir`: final models of fit_layer_models.py, with the smoothing
+      of its processing run.
+    - `best_models`: best_models.csv of sweep_smoothing.py, i.e., each model
+      from its selected run, with that run's smoothing.
+    - `loo_models_dir`: as `models_dir`, but a subject that was used in the
+      fit gets the model fitted without it where fit_layer_models.py saved
+      one (see `load_source_model`).
+
+    Returns a dict that is passed to the other `*source*` functions.
+    """
+    given = [x is not None for x in (models_dir, best_models, loo_models_dir)]
+    if sum(given) > 1:
+        raise ValueError("Specify at most one of models_dir, best_models, and loo_models_dir")
+    if models_dir is not None or loo_models_dir is not None:
+        d = Path(models_dir if models_dir is not None else loo_models_dir).resolve()
+        fit_config = _read_fit_config(d)
+        return dict(
+            kind="fitted",
+            dir=d,
+            config=fit_config["processing"],
+            loo=loo_models_dir is not None,
+            samples=[(s["subject"], s["hemi"]) for s in fit_config.get("samples", [])],
+        )
+    if best_models is not None:
+        best_models = Path(best_models).resolve()
+        with open(best_models) as f:
+            rows = list(csv.DictReader(f))
+        models = {}
+        for r in rows:
+            d = Path(r["models_dir"])
+            if not d.is_absolute():
+                d = best_models.parent / d
+            models[r["model"]] = dict(
+                dir=d, surf_smooth=int(float(r["surf_smooth"])), curv_smooth=int(float(r["curv_smooth"]))
+            )
+        processing = [_read_fit_config(m["dir"])["processing"] for m in models.values()]
+        sphere_regs = {p["sphere_reg"] for p in processing}
+        if len(sphere_regs) != 1:
+            raise ValueError(f"The models in {best_models} use different registrations: {sphere_regs}")
+        return dict(
+            kind="best",
+            file=best_models,
+            models=models,
+            sphere_reg=sphere_regs.pop(),
+            subjects_dir=processing[0]["subjects_dir"] if processing else None,
+        )
+    if registration not in REGISTRATION_FILES:
+        raise ValueError(f"Unknown registration {registration} (available: {list(REGISTRATION_FILES)})")
+    return dict(kind="packaged", registration=registration)
+
+
+def source_models(source: dict) -> list[str]:
+    """Models available from a source (named as in `load_fitted_model`)."""
+    if source["kind"] == "best":
+        return [m for m, b in BEST_MODELS_NAMES.items() if b in source["models"]]
+    return list(PACKAGED_MODELS)
+
+
+def check_source_models(source: dict, models: list[str]) -> None:
+    unknown = [m for m in models if m != "inf" and m not in source_models(source)]
+    if unknown:
+        raise ValueError(
+            f"No {source['kind']} model for {unknown} (available: {source_models(source)} and inf)"
+        )
+
+
+def source_sphere_reg(source: dict) -> str:
+    """Registration file (surf/?h.<sphere_reg>) the models are applied with."""
+    if source["kind"] == "fitted":
+        return source["config"]["sphere_reg"]
+    if source["kind"] == "best":
+        return source["sphere_reg"]
+    return REGISTRATION_FILES[source["registration"]]
+
+
+def source_smoothing(source: dict, model: str) -> tuple[int, int]:
+    """Surface (Taubin iterations) and curvature smoothing that `model` has
+    to be applied with."""
+    if source["kind"] == "fitted":
+        return source["config"]["surf_smooth"], source["config"]["curv_smooth"]
+    if source["kind"] == "best":
+        m = source["models"][BEST_MODELS_NAMES[model]]
+        return m["surf_smooth"], m["curv_smooth"]
+    return packaged_model_smoothing(model, source["registration"])
+
+
+def source_surf_smooth(source: dict, models: list[str]) -> int:
+    """The surface smoothing shared by `models` (an error if they differ, as
+    all borders of a hemisphere are placed on the same surfaces)."""
+    models = [m for m in models if m != "inf"] or [source_models(source)[0]]
+    values = {source_smoothing(source, m)[0] for m in models}
+    if len(values) != 1:
+        raise ValueError(
+            f"The models {models} were fitted with different surface smoothing ({sorted(values)}); "
+            "run them separately"
+        )
+    return values.pop()
+
+
+def load_source_model(
+    source: dict, model: str, hemi: str, subject: str | None = None
+) -> tuple[npt.NDArray, int, bool]:
+    """Parameters of `model` on fsaverage `hemi` and the curvature smoothing
+    it is applied with. The last value is True if the model was fitted
+    without `subject` (leave-one-out), which only happens for
+    `kind == "fitted"` sources created with `loo_models_dir`.
+
+    fit_layer_models.py saves leave-one-out models of `linear_model`
+    (lh.<parameter>.loo.<subject>.<hemi>.mgh, on lh of fsaverage, so rh is
+    mapped back with mris_apply_reg) and of the global models
+    (global_fraction_loo.csv), but not of the local equivolume and
+    equidistance models, which are therefore always the final (in-sample)
+    models.
+    """
+    curv_smooth = source_smoothing(source, model)[1]
+    if source["kind"] == "packaged":
+        return load_packaged_model(model, hemi, source["registration"]), curv_smooth, False
+    if source["kind"] == "best":
+        d = source["models"][BEST_MODELS_NAMES[model]]["dir"]
+        return load_fitted_model(d, model, hemi), curv_smooth, False
+
+    d = source["dir"]
+    if source["loo"] and subject is not None and (subject, hemi) in source["samples"]:
+        method, _, variant = model.partition(".")
+        if method == "linear_model":
+            files = [d / method / f"lh.{p}.loo.{subject}.{hemi}.mgh" for p in LINEAR_MODEL_PARAMETERS]
+            if all(f.exists() for f in files):
+                params = np.stack([load_overlay(f) for f in files], 1)
+                if hemi == "rh":
+                    params = map_hemi_array(params, "rh")
+                return params, curv_smooth, True
+        elif variant == "global" and (d / method / "global_fraction_loo.csv").exists():
+            with open(d / method / "global_fraction_loo.csv") as f:
+                for r in csv.DictReader(f):
+                    if (r["left_out_subject"], r["hemi"]) == (subject, hemi):
+                        return np.asarray(float(r["fraction"])), curv_smooth, True
+    return load_fitted_model(d, model, hemi), curv_smooth, False
+
+
+def border_fraction(white: npt.NDArray, border: npt.NDArray, pial: npt.NDArray):
+    """Fraction of the border projected onto the WM-pial line (per vertex)
+    and the distance of the border from the line."""
+    line = pial - white
+    with np.errstate(invalid="ignore", divide="ignore"):
+        frac = ((border - white) * line).sum(1) / (line**2).sum(1)
+    off_line = np.linalg.norm(border - (white + frac[:, None] * line), axis=1)
+    return frac, off_line
+
+
 def freesurfer_thickness(
     surf: Hemisphere, inner: npt.NDArray, outer: npt.NDArray
 ) -> npt.NDArray:
@@ -316,6 +499,19 @@ def cortech_version() -> str:
     return commit + ("-dirty" if dirty else "")
 
 
+def to_json(x):
+    """Make `x` JSON serialisable (paths to strings, tuples to lists)."""
+    if isinstance(x, dict):
+        return {str(k): to_json(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [to_json(v) for v in x]
+    if isinstance(x, Path):
+        return str(x)
+    if isinstance(x, np.generic):
+        return x.item()
+    return x
+
+
 def write_config(filename: os.PathLike, config: dict) -> None:
     config = dict(
         config,
@@ -323,7 +519,7 @@ def write_config(filename: os.PathLike, config: dict) -> None:
         created=datetime.datetime.now().isoformat(timespec="seconds"),
     )
     with open(filename, "w") as f:
-        json.dump(config, f, indent=2)
+        json.dump(to_json(config), f, indent=2)
 
 
 def read_config(processed_dir: Path) -> dict:
