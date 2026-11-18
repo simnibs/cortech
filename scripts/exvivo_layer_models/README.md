@@ -21,6 +21,9 @@ from ex vivo FreeSurfer runs.
    [In vivo model comparison](#in-vivo-model-comparison-t1wt2w-profiles):
    `compute_t1w_t2w.py`, `border_aligned_profiles.py`, `group_profiles.py`,
    and the driver `run_invivo_profiles.py`.
+8. `curvature_scale_check.py` compares mesh scale, smoothing scale, and the
+   curvature predictors of the models across datasets, see
+   [Curvature scale across datasets](#curvature-scale-across-datasets).
 
 ## Requirements
 
@@ -216,7 +219,9 @@ predicted with the models shipped with cortech (`cortech/models`,
 `cortech/bin/fit_layers.py`). With `--models-dir`, they are predicted with
 fitted models (as in the cross-validation, including the surface
 smoothing), and with `--from-files` they are read from
-`surf/?h.inf.<method>`:
+`surf/?h.inf.<method>`. `--best-models <sweep>/best_models.csv` applies the
+models selected by `sweep_smoothing.py`, each with its own curvature
+smoothing (they must share the surface smoothing):
 
 ```bash
 python border_aligned_profiles.py --subject <sub> --volume <sub>/mri/qT1.nii.gz \
@@ -224,29 +229,83 @@ python border_aligned_profiles.py --subject <sub> --volume <sub>/mri/qT1.nii.gz 
     --methods inf equidistance equivolume linear_model --out $OUT/profiles/<sub>
 ```
 
-`inf` is the true border (`surf/?h.inf`). Subjects that were used to fit the
-models are evaluated in-sample. The model methods are `equidistance.global`,
-`equivolume.global`, `equidistance`, `equivolume` (local), and
-`linear_model` (default: all). Outputs in `--out`:
+`inf` is the true border (`surf/?h.inf`). The model methods are
+`equidistance.global`, `equivolume.global`, `equidistance`, `equivolume`
+(local), and `linear_model` (default: all).
+
+**Ex vivo ground truth.** With `--models-dir`, subjects that were used to fit
+the models are evaluated in-sample (all 15 ex vivo hemispheres for the
+final models). `--loo-models-dir <fit>` instead uses, for these subjects,
+the leave-one-out models that `fit_layer_models.py` saves during
+cross-validation. These exist for `linear_model`
+(`linear_model/lh.<parameter>.loo.<subject>.<hemi>.mgh`) and the global
+models (`global_fraction_loo.csv`), but not for the local `equivolume` and
+`equidistance` models, which therefore stay in-sample (a message is
+printed, and `leave_one_out` in `border_diagnostics.csv` records it per
+method). Any intensity volume in the subject's scanner space can be used:
+
+```bash
+python border_aligned_profiles.py --subject <sub> --volume <volume in scanner space> \
+    --loo-models-dir $OUT/models_neighborhood_1 \
+    --methods inf equidistance.global equivolume.global equidistance equivolume linear_model \
+    --out $OUT/profiles/<sub>
+```
+
+Options of the metrics (see `--help` and the docstring):
+
+| option | default | |
+|---|---|---|
+| `--max-shift-normalised` | 0.5 | largest shift searched on the normalised axis |
+| `--max-shift-distance` | 1.0 | largest shift searched on the distance axis (mm) |
+| `--min-overlap` | 0.6 | only search shifts at which the gyral and sulcal profiles overlap on at least this fraction of the depths valid without a shift |
+| `--min-peak-contrast` | 0.001 | the shift is NaN if the correlation varies less than this over the searched shifts (featureless profiles) |
+| `--curv-quantile-scope` | `cortex` | gyral/sulcal quantiles over the whole cortex or (`region`) within each region |
+
+Before these options, shifts up to half the profile length (1.5 mm, 0.9)
+were searched with no overlap requirement; `--max-shift-distance 1.5
+--max-shift-normalised 1 --min-overlap 0 --min-peak-contrast 0` reproduces
+that. Outputs in `--out`:
 
 - `metrics.csv`: long format (hemi, method, axis, region, metric, value) for
   the normalised and distance axes and the whole cortex and each parcel of
-  `--annot`: `gyral_sulcal_shift` (positive = features deeper in gyri),
-  `gyral_sulcal_corr`, `gyral_sulcal_rms`, `within_sd`, `border_curv_slope`,
-  `profile_curv_slope`, `n_vertices`.
-- `border_diagnostics.csv`: median border fraction on the WM-pial line and
-  median/95th percentile distance from the line.
+  `--annot`:
+  - `gyral_sulcal_shift` (positive = features deeper in gyri),
+    `gyral_sulcal_corr`, `gyral_sulcal_rms`, `within_sd`,
+    `border_curv_slope`, `profile_curv_slope`, `n_vertices` (as before);
+  - `shift_at_bound`: 1 if the shift is at the edge of the searched shifts,
+    i.e., a bound rather than an optimum;
+  - offset-free (shape) metrics: `gyral_sulcal_shift_shape`,
+    `shift_at_bound_shape`, `gyral_sulcal_corr_shape`,
+    `gyral_sulcal_rms_shape`, `border_curv_slope_shape`,
+    `profile_curv_slope_shape`, computed on the profiles minus each vertex's
+    mean on the straight WM-pial line (border independent). The plain
+    metrics also reward a border that cancels a depth-uniform,
+    curvature-dependent intensity offset (myelin, partial volume, bias);
+    these do not;
+  - derivative metrics: `gyral_sulcal_rms_deriv`, `border_curv_slope_deriv`,
+    `profile_curv_slope_deriv`, on the depth derivative of the profiles
+    (also offset-free; units per mm or per normalised unit);
+  - `gyral_sulcal_offset`: gyral minus sulcal mean of the WM-pial line
+    means, the size of the offset (the same for all methods);
+  - `n_gyral`, `n_sulcal`: area fractions of the region in each group.
+- `border_diagnostics.csv`: median border fraction on the WM-pial line,
+  median/95th percentile distance from the line, and `leave_one_out` (True:
+  leave-one-out model, False: in-sample, empty: the subject was not in the
+  fit or the source does not say).
 - `?h.border_intensity.<method>.mgh`: intensity at the border (subject space).
 - `?h.profiles.png`: mean gyral and sulcal profiles on both axes and the
   across-vertex SD for each method.
 - `?h.profiles.npz` (with `--save-profiles`): z-scored profiles of the
   vertices in the mask, the axes, curvature, area, gyral/sulcal masks.
 - `?h.mean_profiles.npz`: area-weighted mean gyral, sulcal, and all-vertex
-  profiles and the across-vertex SD of each method (for group averages).
+  profiles, mean gyral and sulcal shape profiles (`*_shape`), and the
+  across-vertex SD of each method (for group averages).
 - `fsaverage/` (unless `--skip-fsaverage`; needs FreeSurfer):
   `<lh|rh|rh-on-lh>.<map>.fsaverage.mgh` with the per-vertex maps
-  `border_intensity`, `border_z`, `infra_mean_z`, `supra_mean_z`,
-  `infra_fraction` (each `.<method>`), `cortex_mean`, and `curv`.
+  `border_intensity`, `border_z`, `border_z_shape` (border_z minus the
+  WM-pial line mean), `border_dz` (depth derivative at the border, distance
+  axis, per mm), `infra_mean_z`, `supra_mean_z`, `infra_fraction` (each
+  `.<method>`), `cortex_mean`, and `curv`.
 - `profiles_config.json`: the parameters of the run.
 
 ## In vivo model comparison (T1w/T2w profiles)
@@ -284,18 +343,75 @@ and then `group_profiles.py` (`$OUT/group`):
   and region (subjects are the unit of analysis; hemispheres are averaged),
   and the paired difference from `--reference` (default:
   `equidistance.global`) with Wilcoxon and FDR-corrected p-values.
-  `better` gives the direction of a better border for each metric.
-- `metrics_<axis>.png`, `mean_profiles.png`: whole-cortex metrics per
-  method and group mean gyral/sulcal profiles.
+  `better` gives the direction of a better border for each metric; metrics
+  without a direction (`gyral_sulcal_offset`, `n_gyral`, `n_sulcal`,
+  `n_vertices`) are not tested. `shift_at_bound(_shape)` is 1 for a subject
+  if any of its hemispheres is at the bound, so its mean is the fraction of
+  subjects at the bound (printed next to the shift). Non-identifiable
+  shifts (NaN) are left out, so `n` can be below the number of subjects.
+- `metrics_<axis>.png`, `metrics_<axis>_shape.png`, `mean_profiles.png`:
+  whole-cortex metrics per method (original and shape/derivative/bound
+  metrics) and group mean gyral/sulcal profiles (with a row of shape
+  profiles on the distance axis).
 - `fsaverage/lh.<map>.<method>.<mean|sd>.mgh`,
   `lh.<map>.<method>-minus-<reference>.<diff|t>.mgh` (paired over
-  subjects), `lh.border_z.<method>.curv_corr.mgh` (correlation over
-  hemispheres of the border intensity and curvature; near 0 for a border
-  that follows the layers), and PNGs of all of these in `fsaverage/plots`
+  subjects), `lh.<border_z|border_z_shape>.<method>.curv_corr.mgh`
+  (correlation over hemispheres of the border intensity and curvature; near
+  0 for a border that follows the layers), and PNGs of all of these in `fsaverage/plots`
   (same color limits for all methods of a map).
 
 Finished steps are skipped when rerunning. Each script can also be run on
-its own (see `--help`).
+its own (see `--help`). To recompute the profiles of finished subjects with
+a newer version of `border_aligned_profiles.py` (e.g., for new metrics),
+pass `--overwrite` (this also recomputes T1w/T2w unless `--volume` is
+given).
+
+## Curvature scale across datasets
+
+All smoothing of the models is set in iterations (Taubin for the surfaces,
+Laplacian for the curvature). On meshes with other edge lengths (e.g., in
+vivo 0.7 mm vs ex vivo 120 um), the same iterations smooth over another
+distance, so the linear model sees curvatures at another scale.
+`curvature_scale_check.py` measures this per hemisphere: mesh scale, the
+smoothing kernel width in mm (from smoothed unit impulses; sigma, FWHM, and
+c in sigma ~ c sqrt(n_iter)), the curvature predictors exactly as at
+prediction time (and with the clipping used in the fit), and the predicted
+border fraction of every model against H (and the true border ex vivo):
+
+```bash
+python curvature_scale_check.py $OUT/curvature_scale \
+    --dataset exvivo $SUBJECTS \
+    --dataset hcp $HCP --hcp --subjects-file hcp_subset.txt \
+    --dataset haenelt $HAENELT \
+    --max-subjects 20 --n-jobs 8 [--best-models $SWEEP/best_models.csv] [--smooth-mm 3]
+```
+
+`--subjects-file` and `--hcp` apply to the preceding `--dataset`. The
+models are the packaged ones unless `--models-dir` or `--best-models` is
+given. Outputs: `hemisphere_stats.csv`, `dataset_summary.csv`,
+`fraction_vs_H.csv`, `smoothing_equivalence.csv` (iterations on each
+dataset matching each model's smoothing on the reference dataset),
+`smooth_mm.csv` (with `--smooth-mm`; reported only, the models still use
+iterations), `plots/`, and `config.json`. See the script's docstring for
+the definitions.
+
+## Known issues
+
+- Clipping of the linear model's predictors: the fit
+  (`fit_layer_models.load_linear_model_data`) clips k1 and k2 at the
+  (0.1, 99.9) percentiles, prediction
+  (`Hemisphere._predict_linear_model`) at (0.01, 99.9).
+- Centring of the predictors: the fit subtracts the mean over fsaverage
+  vertices (of each hemisphere's curvature resampled to fsaverage),
+  prediction the unweighted mean over the native vertices. The two differ
+  when the vertex density varies over the cortex (and include the medial
+  wall in different proportions). `curvature_scale_check.py` reports both
+  (`pred.<k>.s<s>.offset`, `train_fsaverage.<k>.s<s>.offset`).
+- `Surface.curvature` clips the principal curvatures at the (0.1, 99.9)
+  percentiles before smoothing, so the predictors are clipped twice at
+  prediction time.
+- All smoothing is in iterations, so its spatial scale depends on the mesh
+  (see above).
 
 ### Updating the models in cortech
 
