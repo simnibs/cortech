@@ -26,6 +26,10 @@ requires = [
     "numpy >= 1.26",
 ]
 
+#debug build
+#[tool.meson-python.args]
+#setup = ['-Dbuildtype=debug', '-Doptimization=0', '-Ddebug=true', '-Db_lto=false']
+
 [tool.cibuildwheel]
 build = ["cp311-*", "cp312-*"]
 archs = ["native"]

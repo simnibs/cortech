@@ -14,6 +14,8 @@ project(
         # optimize for size (similar to setting -Os)
         'optimization=s',
         # 'b_sanitize=address'
+        'cython_language=cpp',   # replaces --cplus
+        'cython_version=3',      # replaces -3 (already the default in recent Meson)
     ],
 )
 
@@ -33,9 +35,6 @@ cython = meson.get_compiler('cython')
 
 # ==== PROGRAMS ====
 
-# (generator() does not accept compilers, only programs)
-cython_prog = find_program(cython.cmd_array()[0])
-
 # GLOBAL compiler arguments
 
 # GCC options
@@ -47,14 +46,14 @@ cython_prog = find_program(cython.cmd_array()[0])
 # When buildtype=debug, meson automatically sets things like -g and -Wall
 
 # cython: .pyx -> .cpp
-cython_cpp_args = cpp.get_supported_arguments(
-    # NumPy and Boost cause various warnings. Suppress them
-    '-Wno-cpp',
-    '-Wno-nonnull',
-    '-Wno-sign-compare',
-    '-Wno-unused-value',
-)
-add_project_arguments(cython_cpp_args, language: 'cython')
+# cython_cpp_args = cpp.get_supported_arguments(
+#     # NumPy and Boost cause various warnings. Suppress them
+#     '-Wno-cpp',
+#     '-Wno-nonnull',
+#     '-Wno-sign-compare',
+#     '-Wno-unused-value',
+# )
+# add_project_arguments(cython_cpp_args, language: 'cython')
 
 # c++: .cpp -> .so
 cpp_args = cpp.get_supported_arguments(
@@ -72,21 +71,8 @@ endif
 
 add_project_arguments(cpp_args, language: 'cpp')
 
-# ==== GENERATORS ====
-
-# meson ignores the flags in the .pyx files so specify here
-cython_cplus_args = [
-    '-3',
-    '--cplus',
-    '--fast-fail',
-    '--output-file', '@OUTPUT@',
-    '@INPUT@',
-]
-cython_gen_cpp = generator(
-    cython_prog,
-    arguments: cython_cplus_args,
-    output: '@BASENAME@.cpp',
-)
+# Arguments for the Cython transpiler itself
+add_project_arguments('--fast-fail', language: 'cython')
 
 # ==== DEPENDENCIES ====
 
@@ -104,10 +90,11 @@ incdir_numpy = run_command(
     ['-c', 'import numpy; print(numpy.get_include())'],
     check: true,
 ).stdout().strip()
-numpy_include = include_directories(incdir_numpy)
+# set is_system/include_type to system to suppress warnings from this module
+numpy_include = include_directories(incdir_numpy, is_system: true)
 
 numpy_dep = declare_dependency(include_directories: numpy_include)
-cgal_dep = dependency('cgal', version: '>= 6.2')
+cgal_dep = dependency('cgal', version: '>= 6.2', include_type: 'system')
 # ceres_dep = dependency('ceres-solver', version: '>= 2.2')
 # files = ['3RD-PARTY.md', 'LICENSE.txt', 'README.md']
 # install_data(files, install_dir: simnibs_install_dir / 'simnibs')
