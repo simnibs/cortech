@@ -179,20 +179,25 @@ class FsAveragePlotter:
 
 
 def plot_surface(
-    surface, scalars=None, plotter=None, mesh_kwargs=None, plotter_kwargs=None
+    surface, scalars=None, plotter: pv.Plotter | None = None, **kwargs
 ):
-    mesh_kwargs = mesh_kwargs or {}
-    plotter_kwargs = plotter_kwargs or {}
+    """Add a surface to an existing or new PyVista Plotter.
+    By default, `surface.face_id` is used as scalars for overlay.
 
-    if isinstance(scalars, str):
-        assert scalars == "face_id"
-        scalars = surface.face_id
+    Parameters
+    ----------
+    **kwargs
+        Kwargs passed as pv.Plotter.add_mesh(mesh, **kwargs).
+
+
+    """
+    scalars = surface.face_id if scalars is None else scalars
 
     # if not isinstance(pv.PolyData):
     mesh = pv.make_tri_mesh(surface.vertices, surface.faces)
 
-    p = plotter or pv.Plotter(**plotter_kwargs)
-    p.add_mesh(mesh, scalars=scalars, **mesh_kwargs)
+    p = plotter or pv.Plotter()
+    p.add_mesh(mesh, scalars=scalars, **kwargs)
     # p.view_xy(True)
     # p.camera.zoom(1.3)
     return p

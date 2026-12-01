@@ -1,19 +1,22 @@
 from cortech.cortex import Cortex, Hemisphere
-from cortech.complex import MeshComplex
-from cortech.graph import edge_soup_to_polylines
-from cortech.polyline import ClosedPolyline
-from cortech.surface import merge, DeepSurferSurface, ManifoldSurface, NonManifoldSurface, Sphere, Surface
+from cortech.complex import MeshComplex, Triangulation3
+from cortech.edge import NonManifoldEdges, ManifoldEdges
+from cortech.surface import make_manifold_surface_if_possible, merge, ManifoldSurface, NonManifoldSurface
+from cortech.surface_in_image import DeepSurferSurface, Sphere, SurfaceInImage, Surface
 
 __all__ = [
     "Cortex",
     "DeepSurferSurface",
     "Hemisphere",
+    "ManifoldEdges",
     "ManifoldSurface",
     "MeshComplex",
+    "NonManifoldEdges",
     "NonManifoldSurface",
-    "ClosedPolyline",
     "Sphere",
+    "SurfaceInImage",
     "Surface",
-    "edge_soup_to_polylines",
+    "Triangulation3",
+    "make_manifold_surface_if_possible",
     "merge"
 ]
