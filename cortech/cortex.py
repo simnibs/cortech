@@ -7,7 +7,7 @@ import numpy.typing as npt
 import scipy.spatial
 
 import cortech.utils
-from cortech.surface import ManifoldSurface, Sphere
+from cortech.surface_in_image import SurfaceInImage, Sphere
 from cortech.constants import Curvature
 
 
@@ -21,11 +21,11 @@ class Hemisphere:
     def __init__(
         self,
         name: str,
-        white: ManifoldSurface,
-        pial: ManifoldSurface,
+        white: SurfaceInImage,
+        pial: SurfaceInImage,
         sphere: Sphere | None = None,
         registration: Sphere | None = None,
-        inf: ManifoldSurface | None = None,
+        inf: SurfaceInImage | None = None,
     ) -> None:
         assert name in {"lh", "rh"}
         self.name = name
@@ -292,13 +292,7 @@ class Hemisphere:
         f = cortech.utils.atleast_nd_append(f, 3)
         return np.squeeze((1 - f) * self.white.vertices + f * self.pial.vertices)
 
-    def remesh(
-        self,
-        reference: str = "white",
-        method: str = "isotropic",
-        method_kwargs: dict | None = None,
-        inplace: bool = False,
-    ):
+    def remesh(self, reference: str = "white", method: str = "uniform", **kwargs):
         """Remesh corresponding surfaces using one of three strategies. The
         simplification is performed on the `reference` surface and applied to
         the remaining surfaces. To obtain the corresponding remeshing points of
@@ -313,35 +307,37 @@ class Hemisphere:
         reference : _type_
             Surface to which remeshed is applied (default = "white").
         method : str, optional
-            If method in {"adaptive", "isotropic", "simplify"}, call the
-            correponding method of cortech.Surface.
-        method_kwargs : _type_, optional
-            _description_, by default None
+            If method in {"adaptive", "sizing", "uniform", "simplify"}, call
+            the correponding method of cortech.Surface.
+        **kwargs : _type_, optional
+            Additional keyword arguments are passed to the remeshing method and
+            so must be adapted based on the value of `method`.
 
         Returns
         -------
-        _type_
-            The simplified reference surface or a tuple of the simplified reference
-            and extra surfces.
+        A new Hemisphere object containing the simplified surfaces (reference
+            and other).
         """
         ref_surf = self._surfaces[reference]
         surfaces = self._surfaces
-        method_kwargs = {} if method_kwargs is None else method_kwargs
+        kwargs = {} if kwargs is None else kwargs
 
         # otherwise this does not make sense
         assert all(ref_surf.n_vertices == s.n_vertices for s in surfaces)
         assert all(ref_surf.n_faces == s.n_faces for s in surfaces)
-        assert isinstance(method_kwargs, dict)
+        assert isinstance(kwargs, dict)
 
         match method:
             case "adaptive":
-                ref_remesh = ref_surf.adaptive_remeshing(**method_kwargs)
-            case "isotropic":
-                ref_remesh = ref_surf.isotropic_remeshing(**method_kwargs)
+                ref_remesh = ref_surf.remesh_adaptive(**kwargs)
+            case "uniform":
+                ref_remesh = ref_surf.remesh_uniform(**kwargs)
+            case "sizing":
+                ref_remesh = ref_surf.remesh_sizing(**kwargs)
             case "simplify":
-                ref_remesh = ref_surf.simplify(**method_kwargs)
+                ref_remesh = ref_surf.simplify(**kwargs)
             # case "subsample":
-            #     s_ref = ref_surf.subsample(**method_kwargs)
+            #     s_ref = ref_surf.subsample(**kwargs)
             case _:
                 raise ValueError(f"Invalid remeshing method '{method}'")
 
@@ -358,12 +354,7 @@ class Hemisphere:
                 vs = np.sum(v.mesh()[tris] * weights[..., None], -2)
                 s_remesh[k] = v.new(vs, ref_remesh.faces)
 
-        if inplace:
-            for k, v in s_remesh.items():
-                setattr(self, k, v)
-            return self
-        else:
-            return Hemisphere(self.name, **s_remesh)
+        return Hemisphere(self.name, **s_remesh)
 
     def save(
         self,
@@ -408,21 +399,21 @@ class Hemisphere:
     ):
         assert hemi in {"lh", "rh"}
 
-        white_surf = ManifoldSurface.from_freesurfer_subject_dir(sub_dir, f"{hemi}.{white}")
+        white_surf = SurfaceInImage.from_freesurfer_subject_dir(sub_dir, f"{hemi}.{white}")
 
         # The pial surfaces (?h.pial) are symlinks to either ?h.pial.T1 or
         # ?h.pial.T2 depending on whether the `-T2pial` flag was used when
         # invoking recon-all. Symlinks created in WSL on Windows do not
         # seem to work currently, hence this workaround
         try:
-            pial_surf = ManifoldSurface.from_freesurfer_subject_dir(sub_dir, f"{hemi}.{pial}")
+            pial_surf = SurfaceInImage.from_freesurfer_subject_dir(sub_dir, f"{hemi}.{pial}")
         except OSError:  # invalid argument
             try:
-                pial_surf = ManifoldSurface.from_freesurfer_subject_dir(
+                pial_surf = SurfaceInImage.from_freesurfer_subject_dir(
                     sub_dir, f"{hemi}.{pial}.T2"
                 )
             except FileNotFoundError:  # -T2pial was not used
-                pial_surf = ManifoldSurface.from_freesurfer_subject_dir(
+                pial_surf = SurfaceInImage.from_freesurfer_subject_dir(
                     sub_dir, f"{hemi}.{pial}.T1"
                 )
 
@@ -445,7 +436,7 @@ class Hemisphere:
         if inf is None:
             inf_surf = None
         else:
-            inf_surf = ManifoldSurface.from_freesurfer_subject_dir(sub_dir, f"{hemi}.{inf}")
+            inf_surf = SurfaceInImage.from_freesurfer_subject_dir(sub_dir, f"{hemi}.{inf}")
 
         return cls(hemi, white_surf, pial_surf, sphere_surf, reg_surf, inf_surf)
 
