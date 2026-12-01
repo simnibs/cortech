@@ -56,11 +56,11 @@ typedef CGAL::Mesh_criteria_3<complex_Tr> complex_Mesh_criteria;
 template <class HDS>
 class Build_from_vectors : public CGAL::Modifier_base<HDS>
 {
-    const vector<vector<float>> &points_;
+    const vector<vector<double>> &points_;
     const vector<vector<int>> &faces_;
 
 public:
-    Build_from_vectors(const vector<vector<float>> &points,
+    Build_from_vectors(const vector<vector<double>> &points,
                        const vector<vector<int>> &faces)
         : points_(points), faces_(faces) {}
 
@@ -91,7 +91,7 @@ public:
 };
 
 Polyhedron build_polyhedron(
-    vector<vector<float>> vertices,
+    vector<vector<double>> vertices,
     vector<vector<int>> faces)
 {
     Polyhedron poly;
@@ -102,7 +102,7 @@ Polyhedron build_polyhedron(
 
 // void polyhedron_extract_vertices_and_faces(const Polyhedron &poly)
 // {
-//     vector<vector<float>> faces(poly.size_of_facets(), vector<int>(3));
+//     vector<vector<double>> faces(poly.size_of_facets(), vector<int>(3));
 //     int i = 0;
 //     for (auto f = poly.facets_begin(); f != poly.facets_end(); ++f, i++)
 //     {
@@ -118,17 +118,17 @@ Polyhedron build_polyhedron(
 //     }
 // }
 
-// vector<vector<float>> polyhedron_extract_vertices(const Polyhedron &poly)
+// vector<vector<double>> polyhedron_extract_vertices(const Polyhedron &poly)
 // {
-//     vector<vector<float>> vertices(poly.size_of_vertices(), vector<float>(3));
+//     vector<vector<double>> vertices(poly.size_of_vertices(), vector<double>(3));
 
 //     int i = 0;
 //     for (auto v = poly.points())
 //     {
 //         K::Point_3 p = K::Point_3(v->point());
-//         vertices[i][0] = (float)p.x();
-//         vertices[i][1] = (float)p.y();
-//         vertices[i][2] = (float)p.z();
+//         vertices[i][0] = (double)p.x();
+//         vertices[i][1] = (double)p.y();
+//         vertices[i][2] = (double)p.z();
 //         i++;
 //     }
 //     return vertices;
@@ -136,23 +136,23 @@ Polyhedron build_polyhedron(
 
 // Get vertices
 template <typename C3T3>
-std::pair<vector<vector<float>>, std::unordered_map<complex_C3t3::Vertex_handle, int>> c3t3_get_vertices(
+std::pair<vector<vector<double>>, std::unordered_map<complex_C3t3::Vertex_handle, int>> c3t3_get_vertices(
     const C3T3 &c3t3)
 {
     int i;
     const auto &tr = c3t3.triangulation();
 
     std::unordered_map<complex_C3t3::Vertex_handle, int> vertex_to_index;
-    vector<vector<float>> vertices(tr.number_of_vertices(), vector<float>(3));
+    vector<vector<double>> vertices(tr.number_of_vertices(), vector<double>(3));
     i = 0;
     for (auto v : tr.finite_vertex_handles())
     // for (auto v : c3t3.vertices_in_complex())
     {
         vertex_to_index[v] = i;
         auto p = tr.point(v);
-        vertices[i][0] = (float)p.x();
-        vertices[i][1] = (float)p.y();
-        vertices[i][2] = (float)p.z();
+        vertices[i][0] = (double)p.x();
+        vertices[i][1] = (double)p.y();
+        vertices[i][2] = (double)p.z();
         ++i;
     }
     return std::make_pair(vertices, vertex_to_index);
@@ -283,14 +283,14 @@ cortech::VolumeMeshWithPMaps c3t3_get_all(const C3T3 &c3t3)
 }
 
 cortech::VolumeMeshWithPMaps mesh3_make_mesh(
-    vector<vector<float>> vertices,
+    vector<vector<double>> vertices,
     vector<vector<int>> faces,
-    float edge_size,
-    float cell_radius_edge_ratio,
-    float cell_size,
-    float facet_angle,
-    float facet_distance,
-    float facet_size)
+    double edge_size,
+    double cell_radius_edge_ratio,
+    double cell_size,
+    double facet_angle,
+    double facet_distance,
+    double facet_size)
 {
     // Domain
     Polyhedron mesh = build_polyhedron(vertices, faces);
@@ -338,14 +338,14 @@ cortech::VolumeMeshWithPMaps mesh3_make_mesh(
 }
 
 // cortech::VolumeMeshWithPMaps mesh3_make_mesh_from_surfaces(
-//     vector<vector<vector<float>>> vertices,
+//     vector<vector<vector<double>>> vertices,
 //     vector<vector<vector<int>>> faces,
-//     float edge_size,
-//     float cell_radius_edge_ratio,
-//     float cell_size,
-//     float facet_angle,
-//     float facet_distance,
-//     float facet_size)
+//     double edge_size,
+//     double cell_radius_edge_ratio,
+//     double cell_size,
+//     double facet_angle,
+//     double facet_distance,
+//     double facet_size)
 // {
 //     // Domain
 //     int n_patches = faces.size();
@@ -400,16 +400,16 @@ cortech::VolumeMeshWithPMaps mesh3_make_mesh(
 // }
 
 cortech::VolumeMeshWithPMaps mesh3_make_mesh_bounding(
-    vector<vector<float>> v_inside,
+    vector<vector<double>> v_inside,
     vector<vector<int>> f_inside,
-    vector<vector<float>> v_bounding,
+    vector<vector<double>> v_bounding,
     vector<vector<int>> f_bounding,
-    float edge_size,
-    float cell_radius_edge_ratio,
-    float cell_size,
-    float facet_angle,
-    float facet_distance,
-    float facet_size)
+    double edge_size,
+    double cell_radius_edge_ratio,
+    double cell_size,
+    double facet_angle,
+    double facet_distance,
+    double facet_size)
 {
     // Domain
     Polyhedron mesh_inside = build_polyhedron(v_inside, f_inside);
@@ -442,15 +442,15 @@ cortech::VolumeMeshWithPMaps mesh3_make_mesh_bounding(
 }
 
 cortech::VolumeMeshWithPMaps mesh3_make_mesh_complex(
-    vector<vector<vector<float>>> vertices,
+    vector<vector<vector<double>>> vertices,
     vector<vector<vector<int>>> faces,
     vector<std::pair<int, int>> incident_subdomains,
-    float edge_size,
-    float cell_radius_edge_ratio,
-    float cell_size,
-    float facet_angle,
-    float facet_distance,
-    float facet_size)
+    double edge_size,
+    double cell_radius_edge_ratio,
+    double cell_size,
+    double facet_angle,
+    double facet_distance,
+    double facet_size)
 {
     // Domain
     int n_patches = faces.size();

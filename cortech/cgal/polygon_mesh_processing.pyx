@@ -5,12 +5,12 @@ import numpy as np
 import numpy.typing as npt
 cimport numpy as np
 
-ctypedef vector[vector[float]] PointVector
+ctypedef vector[vector[double]] PointVector
 ctypedef vector[vector[int]] IndexVector
 
 cdef extern from "polygon_mesh_processing_src.cpp" namespace "cortech":
     cdef cppclass SurfaceMesh:
-        vector[vector[float]] vertices
+        vector[vector[double]] vertices
         vector[vector[int]] faces
 
     cdef cppclass SurfaceMeshWithFaceid:
@@ -32,18 +32,30 @@ cdef extern from "polygon_mesh_processing_src.cpp" namespace "cortech":
         vector[int] faces_pmap
 
 cdef extern from "polygon_mesh_processing_src.cpp" nogil:
-    SurfaceMesh pmp_autorefine_triangle_soup(
+    pair[SurfaceMesh, pair[vector[unsigned long],vector[unsigned long]]] pmp_autorefine_triangle_soup(
         PointVector vertices,
         IndexVector faces,
         cppbool apply_iterative_snap_rounding,
         unsigned int n_iter
     ) except +
-
+    pair[
+        pair[SurfaceMeshWithFaceidAndPMaps,SurfaceMeshWithFaceidAndPMaps],
+        pair[vector[vector[int]], vector[vector[int]]]
+    ] pmp_corefine_triangle_soup(
+        PointVector v0,
+        IndexVector f0,
+        PointVector v1,
+        IndexVector f1,
+        vector[int] patch_id0,
+        vector[int] patch_id1,
+        cppbool apply_iterative_snap_rounding,
+        unsigned int n_iter
+    ) except +
     SurfaceMesh pmp_clip(
         PointVector vertices,
         IndexVector faces,
-        vector[float] plane_origin,
-        vector[float] plane_direction,
+        vector[double] plane_origin,
+        vector[double] plane_direction,
         # cppbool clip_volume
     ) except +
     pair[vector[int], vector[int]] pmp_connected_components(
@@ -56,7 +68,7 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
         IndexVector constrained_edges,
     ) except +
     vector[vector[int]] pmp_detect_sharp_edges(
-        PointVector vertices, IndexVector faces, float angle
+        PointVector vertices, IndexVector faces, double angle
     ) except +
     SurfaceMesh pmp_duplicate_non_manifold_edges_in_polygon_soup(
         PointVector vertices, IndexVector faces
@@ -90,9 +102,9 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
         vector[int] face_id,
     ) except +
 
-    SurfaceMesh pmp_hole_fill_refine_fair(
-        PointVector vertices, IndexVector faces
-    ) except +
+    SurfaceMesh pmp_triangulate_hole(PointVector vertices, IndexVector faces) except +
+    SurfaceMesh pmp_triangulate_and_refine_hole(PointVector vertices, IndexVector faces) except +
+    SurfaceMesh pmp_triangulate_refine_and_fair_hole(PointVector vertices, IndexVector faces) except +
     IndexVector pmp_intersecting_meshes(
         PointVector vertices0,
         IndexVector faces0,
@@ -201,7 +213,7 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
     SurfaceMeshWithFaceidAndPMaps pmp_custom_remeshing(
         PointVector vertices,
         IndexVector faces,
-        vector[float] sizing,
+        vector[double] sizing,
         int n_iter,
         cppbool protect_constraints,
         cppbool collapse_constraints,
@@ -217,7 +229,7 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
     SurfaceMeshWithFaceidAndPMaps pmp_custom_remeshing(
         PointVector vertices,
         IndexVector faces,
-        vector[float] sizing,
+        vector[double] sizing,
         int n_iter,
         cppbool protect_constraints,
         cppbool collapse_constraints,
@@ -269,7 +281,7 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
         PointVector vertices,
         IndexVector faces,
         vector[int] faces_to_refine,
-        float density
+        double density
     ) except +
     SurfaceMeshWithPMaps pmp_remove_almost_degenerate_faces(
         PointVector vertices,
@@ -301,6 +313,10 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
     #     cppbool do_self_intersection_tests,
     # ) except +
 
+    pair[vector[int],IndexVector] pmp_sharp_edges_segmentation(
+        PointVector vertices, IndexVector faces, double angle
+    ) except +
+
     PointVector pmp_smooth_shape(
         PointVector vertices,
         IndexVector faces,
@@ -330,7 +346,7 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
         PointVector vertices, IndexVector faces
     ) except +
 
-    vector[vector[float]] pmp_interpolated_corrected_curvatures(
+    vector[vector[double]] pmp_interpolated_corrected_curvatures(
         PointVector vertices,
         IndexVector faces,
     ) except +
@@ -370,8 +386,8 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
     SurfaceMesh pmp_split_with_plane(
         PointVector vertices,
         IndexVector faces,
-        vector[float] plane_origin,
-        vector[float] plane_direction,
+        vector[double] plane_origin,
+        vector[double] plane_direction,
     ) except +
     pair[SurfaceMesh,SurfaceMesh] pmp_split_with_surface(
         PointVector mesh_v,
@@ -408,7 +424,7 @@ cdef _from_SurfaceMeshWithFaceidAndPMaps(SurfaceMeshWithFaceidAndPMaps out):
 
 
 # def snap_borders(vertices: npt.NDArray, faces: npt.NDArray):
-#     cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+#     cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
 #     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
 #     cdef SurfaceMesh out
 
@@ -418,27 +434,58 @@ cdef _from_SurfaceMeshWithFaceidAndPMaps(SurfaceMeshWithFaceidAndPMaps out):
 #     return v, f
 
 
-# def autorefine_triangle_soup(
-#     vertices: npt.NDArray,
-#     faces: npt.NDArray,
-#     apply_iterative_snap_rounding: bool = True,
-#     n_iter: int = 5
-# ):
-#     cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
-#     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
-#     cdef cppbool cpp_snap = apply_iterative_snap_rounding
-#     cdef unsigned int cpp_n_iter = <unsigned int>n_iter
-#     cdef SurfaceMesh out
-#     out = pmp_autorefine_triangle_soup(cpp_v, cpp_f, cpp_snap, cpp_n_iter)
-#     return _from_SurfaceMesh(out)
+def autorefine_triangle_soup(
+    vertices: npt.NDArray,
+    faces: npt.NDArray,
+    apply_iterative_snap_rounding: bool = True,
+    n_iter: int = 5
+):
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
+    cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
+    cdef cppbool cpp_snap = apply_iterative_snap_rounding
+    cdef unsigned int cpp_n_iter = <unsigned int>n_iter
+    cdef pair[SurfaceMesh, pair[vector[unsigned long],vector[unsigned long]]] out
+    out = pmp_autorefine_triangle_soup(cpp_v, cpp_f, cpp_snap, cpp_n_iter)
+    mesh = _from_SurfaceMesh(out.first)
+    src_face = np.array(out.second.first, int)
+    del_face = np.array(out.second.second, int)
+    return mesh, src_face, del_face
+
+def corefine_triangle_soup(
+    vertices0: npt.ArrayLike,
+    faces0: npt.ArrayLike,
+    vertices1: npt.ArrayLike,
+    faces1: npt.ArrayLike,
+    face_id0: npt.ArrayLike,
+    face_id1: npt.ArrayLike,
+    apply_iterative_snap_rounding: bool = True,
+    n_iter: int = 5
+):
+    cdef np.ndarray[double, ndim=2] cpp_v0 = np.ascontiguousarray(vertices0, dtype=np.float64)
+    cdef np.ndarray[double, ndim=2] cpp_v1 = np.ascontiguousarray(vertices1, dtype=np.float64)
+    cdef np.ndarray[int, ndim=2] cpp_f0 = np.ascontiguousarray(faces0, dtype=np.int32)
+    cdef np.ndarray[int, ndim=2] cpp_f1 = np.ascontiguousarray(faces1, dtype=np.int32)
+    cdef np.ndarray[int] cpp_fid0 = np.ascontiguousarray(face_id0, dtype=np.int32)
+    cdef np.ndarray[int] cpp_fid1 = np.ascontiguousarray(face_id1, dtype=np.int32)
+    cdef pair[pair[SurfaceMeshWithFaceidAndPMaps,SurfaceMeshWithFaceidAndPMaps], pair[vector[vector[int]], vector[vector[int]]]] out
+
+    out = pmp_corefine_triangle_soup(
+        cpp_v0, cpp_f0, cpp_v1, cpp_f1, cpp_fid0, cpp_fid1, apply_iterative_snap_rounding, n_iter
+    )
+    vf0 = _from_SurfaceMeshWithFaceidAndPMaps(out.first.first)
+    vf1 = _from_SurfaceMeshWithFaceidAndPMaps(out.first.second)
+    e0 = np.array(out.second.first, dtype=int)
+    e1 = np.array(out.second.second, dtype=int)
+    return vf0, vf1, e0, e1
+
 
 def clip(
-        vertices: npt.NDArray,
-        faces: npt.NDArray,
-        plane_origin: npt.NDArray,
-        plane_direction: npt.NDArray,
-        # clip_volume: bool = True,
-    ) -> tuple[npt.NDArray, npt.NDArray]:
+    vertices: npt.NDArray,
+    faces: npt.NDArray,
+    plane_origin: npt.NDArray,
+    plane_direction: npt.NDArray,
+    # clip_volume: bool = True,
+) -> tuple[npt.NDArray, npt.NDArray]:
     """Compute the intersecting pairs of triangles in a surface mesh.
 
     Parameters
@@ -451,10 +498,10 @@ def clip(
     intersecting_pairs : npt
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
-    cdef np.ndarray[float] cpp_orig = np.ascontiguousarray(plane_origin, dtype=np.float32)
-    cdef np.ndarray[float] cpp_dir = np.ascontiguousarray(plane_direction, dtype=np.float32)
+    cdef np.ndarray[double] cpp_orig = np.ascontiguousarray(plane_origin, dtype=np.float64)
+    cdef np.ndarray[double] cpp_dir = np.ascontiguousarray(plane_direction, dtype=np.float64)
     # cdef cppbool cpp_clip_volume = clip_volume
     cdef SurfaceMesh out
 
@@ -489,7 +536,7 @@ def connected_components(
     component_size : npt.NDArray
         The size associated with each label.
     """
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int, ndim=2] cpp_ecm
 
@@ -506,8 +553,8 @@ def connected_components(
 
     return component_label, component_size
 
-def detect_sharp_edges(vertices, faces, angle: float = 60.0):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+def detect_sharp_edges(vertices, faces, angle: double = 60.0):
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef vector[vector[int]] cpp_e
     cpp_e = pmp_detect_sharp_edges(cpp_v, cpp_f, angle)
@@ -522,8 +569,8 @@ def corefine(
     face_id1,
     return_intersection_edges: bool
 ):
-    cdef np.ndarray[float, ndim=2] cpp_v0 = np.ascontiguousarray(vertices0, dtype=np.float32)
-    cdef np.ndarray[float, ndim=2] cpp_v1 = np.ascontiguousarray(vertices1, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v0 = np.ascontiguousarray(vertices0, dtype=np.float64)
+    cdef np.ndarray[double, ndim=2] cpp_v1 = np.ascontiguousarray(vertices1, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f0 = np.ascontiguousarray(faces0, dtype=np.int32)
     cdef np.ndarray[int, ndim=2] cpp_f1 = np.ascontiguousarray(faces1, dtype=np.int32)
     cdef np.ndarray[int] cpp_fid0 = np.ascontiguousarray(face_id0, dtype=np.int32)
@@ -557,33 +604,33 @@ def do_intersect(
     -------
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_v0 = np.ascontiguousarray(vertices0, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v0 = np.ascontiguousarray(vertices0, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f0 = np.ascontiguousarray(faces0, dtype=np.int32)
-    cdef np.ndarray[float, ndim=2] cpp_v1 = np.ascontiguousarray(vertices1, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v1 = np.ascontiguousarray(vertices1, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f1 = np.ascontiguousarray(faces1, dtype=np.int32)
     return pmp_do_intersect(cpp_v0, cpp_f0, cpp_v1, cpp_f1)
 
 def does_triangle_soup_self_intersect(vertices: npt.NDArray, faces: npt.NDArray) -> bool:
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
-    cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.uint32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
+    cdef np.ndarray[unsigned int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.uint32)
     return pmp_does_triangle_soup_self_intersect(cpp_v, cpp_f)
 
 def duplicate_non_manifold_edges_in_polygon_soup(vertices,faces):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef SurfaceMesh out
     out = pmp_duplicate_non_manifold_edges_in_polygon_soup(cpp_v, cpp_f)
     return _from_SurfaceMesh(out)
 
 def duplicate_non_manifold_vertices(vertices, faces):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef SurfaceMeshWithPMaps out
     out = pmp_duplicate_non_manifold_vertices(cpp_v, cpp_f)
     return _from_SurfaceMeshWithPMaps(out)
 
 def extract_boundary_cycles(vertices: npt.NDArray, faces: npt.NDArray):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef IndexVector out
     out = pmp_extract_boundary_cycles(cpp_v, cpp_f)
@@ -591,7 +638,7 @@ def extract_boundary_cycles(vertices: npt.NDArray, faces: npt.NDArray):
 
 def fair(vertices, faces, vertex_indices, continuity: int = 1):
     """Mesh fairing."""
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int] cpp_vi = np.ascontiguousarray(vertex_indices, dtype=np.int32)
     cdef PointVector v
@@ -630,7 +677,7 @@ def flip_edges(
     """
     face_id = [] if face_id is None else face_id
 
-    cdef np.ndarray[float, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cf = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int, ndim=2] ce = np.ascontiguousarray(edges, dtype=np.int32)
     cdef np.ndarray[int] cpp_fid = np.ascontiguousarray(face_id, dtype=np.int32)
@@ -640,7 +687,7 @@ def flip_edges(
 
     return _from_SurfaceMeshWithFaceidAndPMaps(out)
 
-def hole_fill_refine_fair(vertices: npt.NDArray, faces: npt.NDArray) -> tuple[npt.NDArray, npt.NDArray]:
+def triangulate_hole(vertices: npt.NDArray, faces: npt.NDArray) -> tuple[npt.NDArray, npt.NDArray]:
     """Compute the intersecting pairs of triangles in a surface mesh.
 
     Parameters
@@ -652,16 +699,52 @@ def hole_fill_refine_fair(vertices: npt.NDArray, faces: npt.NDArray) -> tuple[np
     -------
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef SurfaceMesh out
-    out = pmp_hole_fill_refine_fair(cpp_v, cpp_f)
+    out = pmp_triangulate_hole(cpp_v, cpp_f)
+    return _from_SurfaceMesh(out)
+
+def triangulate_and_refine_hole(vertices: npt.NDArray, faces: npt.NDArray) -> tuple[npt.NDArray, npt.NDArray]:
+    """Compute the intersecting pairs of triangles in a surface mesh.
+
+    Parameters
+    ----------
+    vertices : npt.ArrayLike
+    faces : npt.ArrayLike
+
+    Returns
+    -------
+
+    """
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
+    cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
+    cdef SurfaceMesh out
+    out = pmp_triangulate_and_refine_hole(cpp_v, cpp_f)
+    return _from_SurfaceMesh(out)
+
+def triangulate_refine_and_fair_hole(vertices: npt.NDArray, faces: npt.NDArray) -> tuple[npt.NDArray, npt.NDArray]:
+    """Compute the intersecting pairs of triangles in a surface mesh.
+
+    Parameters
+    ----------
+    vertices : npt.ArrayLike
+    faces : npt.ArrayLike
+
+    Returns
+    -------
+
+    """
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
+    cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
+    cdef SurfaceMesh out
+    out = pmp_triangulate_refine_and_fair_hole(cpp_v, cpp_f)
     return _from_SurfaceMesh(out)
 
 def interpolated_corrected_curvatures(vertices: npt.ArrayLike, faces: npt.ArrayLike):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
-    cdef vector[vector[float]] curv
+    cdef vector[vector[double]] curv
 
     curv = pmp_interpolated_corrected_curvatures(cpp_v, cpp_f)
 
@@ -697,9 +780,9 @@ def intersecting_meshes(
         intersecting_pairs[:,1] contains the face indices for the second surface.
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_v0 = np.ascontiguousarray(vertices0, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v0 = np.ascontiguousarray(vertices0, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f0 = np.ascontiguousarray(faces0, dtype=np.int32)
-    cdef np.ndarray[float, ndim=2] cpp_v1 = np.ascontiguousarray(vertices1, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v1 = np.ascontiguousarray(vertices1, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f1 = np.ascontiguousarray(faces1, dtype=np.int32)
 
     cdef IndexVector intersecting_pairs # list of lists
@@ -715,9 +798,9 @@ def is_polygon_soup_a_polygon_mesh(faces: npt.ArrayLike) -> bool:
 def adaptive_remeshing(
     vertices: npt.ArrayLike,
     faces: npt.ArrayLike,
-    error_tol: float,
-    edge_length_min: float,
-    edge_length_max: float,
+    error_tol: double,
+    edge_length_min: double,
+    edge_length_max: double,
     face_id: npt.ArrayLike | None = None,
     face_is_selected: npt.ArrayLike | None = None,
     vertex_is_constrained: npt.ArrayLike | None = None,
@@ -739,7 +822,7 @@ def adaptive_remeshing(
     ----------
     vertices: npt.ArrayLike
     faces: npt.ArrayLike
-    target_edge_length: float
+    target_edge_length: double
         The target edge length for the isotropic remesher. This defines the
         resolution of the resulting surface.
     n_iter: int
@@ -762,7 +845,7 @@ def adaptive_remeshing(
     face_is_selected = [] if face_is_selected is None else face_is_selected
     vertex_is_constrained = [] if vertex_is_constrained is None else vertex_is_constrained
 
-    cdef np.ndarray[float, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cf = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int] cpp_faces_sel = np.ascontiguousarray(face_is_selected, dtype=np.int32)
     cdef np.ndarray[int] cpp_fid = np.ascontiguousarray(face_id, dtype=np.int32)
@@ -838,7 +921,7 @@ def custom_remeshing(
     ----------
     vertices: npt.ArrayLike
     faces: npt.ArrayLike
-    target_edge_length: float
+    target_edge_length: double
         The target edge length for the isotropic remesher. This defines the
         resolution of the resulting surface.
     n_iter: int
@@ -861,9 +944,9 @@ def custom_remeshing(
     face_is_selected = [] if face_is_selected is None else face_is_selected
     vertex_is_constrained = [] if vertex_is_constrained is None else vertex_is_constrained
 
-    cdef np.ndarray[float, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cf = np.ascontiguousarray(faces, dtype=np.int32)
-    cdef np.ndarray[float, ndim=1] csizing = np.ascontiguousarray(sizing, dtype=np.float32)
+    cdef np.ndarray[double, ndim=1] csizing = np.ascontiguousarray(sizing, dtype=np.float64)
     cdef np.ndarray[int] cpp_faces_sel = np.ascontiguousarray(face_is_selected, dtype=np.int32)
     cdef np.ndarray[int] cpp_fid = np.ascontiguousarray(face_id, dtype=np.int32)
     cdef np.ndarray[int, ndim=1] cpp_vcm = np.ascontiguousarray(vertex_is_constrained, dtype=np.int32)
@@ -912,7 +995,7 @@ def custom_remeshing(
 def isotropic_remeshing(
     vertices: npt.ArrayLike,
     faces: npt.ArrayLike,
-    target_edge_length: float,
+    target_edge_length: double,
     face_id: npt.ArrayLike | None = None,
     face_is_selected: npt.ArrayLike | None = None,
     vertex_is_constrained: npt.ArrayLike | None = None,
@@ -934,7 +1017,7 @@ def isotropic_remeshing(
     ----------
     vertices: npt.ArrayLike
     faces: npt.ArrayLike
-    target_edge_length: float
+    target_edge_length: double
         The target edge length for the isotropic remesher. This defines the
         resolution of the resulting surface.
     n_iter: int
@@ -957,7 +1040,7 @@ def isotropic_remeshing(
     face_is_selected = [] if face_is_selected is None else face_is_selected
     vertex_is_constrained = [] if vertex_is_constrained is None else vertex_is_constrained
 
-    cdef np.ndarray[float, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cf = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int] cpp_faces_sel = np.ascontiguousarray(face_is_selected, dtype=np.int32)
     cdef np.ndarray[int] cpp_fid = np.ascontiguousarray(face_id, dtype=np.int32)
@@ -1032,7 +1115,7 @@ def collapse_halfedges(
     """
     face_id = [] if face_id is None else face_id
 
-    cdef np.ndarray[float, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cf = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int, ndim=2] ce = np.ascontiguousarray(edges, dtype=np.int32)
     cdef np.ndarray[int] cpp_fid = np.ascontiguousarray(face_id, dtype=np.int32)
@@ -1046,7 +1129,7 @@ def collapse_halfedges(
 def collapse_short_edges(
     vertices: npt.ArrayLike,
     faces: npt.ArrayLike,
-    target_edge_length: float,
+    target_edge_length: double,
     face_id: npt.ArrayLike | None = None,
     face_is_selected: npt.ArrayLike | None = None,
     vertex_is_constrained: npt.ArrayLike | None = None,
@@ -1060,7 +1143,7 @@ def collapse_short_edges(
     ----------
     vertices: npt.ArrayLike
     faces: npt.ArrayLike
-    target_edge_length: float
+    target_edge_length: double
         The target edge length for the isotropic remesher. This defines the
         resolution of the resulting surface.
     n_iter: int
@@ -1083,7 +1166,7 @@ def collapse_short_edges(
     face_is_selected = [] if face_is_selected is None else face_is_selected
     vertex_is_constrained = [] if vertex_is_constrained is None else vertex_is_constrained
 
-    cdef np.ndarray[float, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cf = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int] cpp_faces_sel = np.ascontiguousarray(face_is_selected, dtype=np.int32)
     cdef np.ndarray[int] cpp_fid = np.ascontiguousarray(face_id, dtype=np.int32)
@@ -1117,21 +1200,21 @@ def collapse_short_edges(
 
 
 def merge_duplicate_points_in_polygon_soup(vertices: npt.ArrayLike, faces: npt.ArrayLike):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef SurfaceMesh out
     out = pmp_merge_duplicate_points_in_polygon_soup(cpp_v, cpp_f)
     return _from_SurfaceMesh(out)
 
 def merge_duplicate_polygons_in_polygon_soup(vertices: npt.ArrayLike, faces: npt.ArrayLike):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef SurfaceMesh out
     out = pmp_merge_duplicate_polygons_in_polygon_soup(cpp_v, cpp_f)
     return _from_SurfaceMesh(out)
 
 def non_manifold_vertices(vertices, faces):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef vector[int] out
     out = pmp_non_manifold_vertices(cpp_v, cpp_f)
@@ -1142,14 +1225,14 @@ def orient(
     faces: npt.ArrayLike,
     outward_orientation: bool = True
 ):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef SurfaceMesh out
     out = pmp_orient(cpp_v, cpp_f, outward_orientation)
     return _from_SurfaceMesh(out)
 
 def orient_polygon_soup(vertices: npt.ArrayLike, faces: npt.ArrayLike):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef pair[cppbool, SurfaceMesh] out
     out = pmp_orient_polygon_soup(cpp_v, cpp_f)
@@ -1184,9 +1267,9 @@ def points_inside_surface(
     intersecting_pairs : npt
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
-    cdef np.ndarray[float, ndim=2] cpp_p = np.ascontiguousarray(points, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_p = np.ascontiguousarray(points, dtype=np.float64)
     cdef cppbool cpp_on_boundary_is_inside = on_boundary_is_inside
     cdef vector[cppbool] out
 
@@ -1198,12 +1281,12 @@ def points_inside_surface(
 def refine(
     vertices: npt.NDArray,
     faces: npt.NDArray,
-    density: float = 2.0,
+    density: double = 2.0,
     faces_to_refine: npt.NDArray | None = None,
 ):
     faces_to_refine = [] if faces_to_refine is None else faces_to_refine
 
-    cdef np.ndarray[float, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cf = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int] cpp_faces_to_refine = np.ascontiguousarray(faces_to_refine, dtype=np.int32)
     cdef SurfaceMesh out
@@ -1216,15 +1299,15 @@ def remove_almost_degenerate_faces(
     vertices: npt.ArrayLike,
     faces: npt.ArrayLike,
     face_is_selected: npt.ArrayLike | None = None,
-    cap_threshold: float = -0.9396926207859083,
-    needle_threshold: float = 4.0,
+    cap_threshold: double = -0.9396926207859083,
+    needle_threshold: double = 4.0,
     vertex_is_constrained: npt.ArrayLike | None = None,
     edge_is_constrained: npt.ArrayLike | None = None,
 ):
     face_is_selected = [] if face_is_selected is None else face_is_selected
     vertex_is_constrained = [] if vertex_is_constrained is None else vertex_is_constrained
 
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int, ndim=1] cpp_select = np.ascontiguousarray(face_is_selected, dtype=np.int32)
 
@@ -1266,7 +1349,7 @@ def remove_self_intersections(
     """
     face_is_selected = [] if face_is_selected is None else face_is_selected
 
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int, ndim=1] cpp_select = np.ascontiguousarray(face_is_selected, dtype=np.int32)
     cdef SurfaceMeshWithPMaps out
@@ -1277,7 +1360,7 @@ def remove_self_intersections(
 # def repair_mesh(
 #         vertices: npt.NDArray, faces: npt.NDArray,
 #     ) -> tuple[npt.NDArray, npt.NDArray]:
-#     cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+#     cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
 #     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
 
 #     cdef SurfaceMesh out
@@ -1299,13 +1382,27 @@ def self_intersections(vertices: npt.ArrayLike, faces: npt.ArrayLike) -> npt.NDA
     intersecting_pairs : npt
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef IndexVector intersecting_pairs
 
     intersecting_pairs = pmp_self_intersections(cpp_v, cpp_f)
 
     return np.array(intersecting_pairs, dtype=int)
+
+
+def sharp_edges_segmentation(
+    vertices: npt.ArrayLike, faces: npt.ArrayLike, angle: double
+):
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
+    cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
+    cdef pair[vector[int], IndexVector] out
+
+    out = pmp_sharp_edges_segmentation(cpp_v,  cpp_f, angle)
+    patch_id = np.array(out.first, dtype=int)
+    feature_edges = np.array(out.second, dtype=int)
+
+    return patch_id, feature_edges
 
 def smooth_angle_and_area(
         vertices: npt.ArrayLike,
@@ -1338,7 +1435,7 @@ def smooth_angle_and_area(
     """
     constrained_vertices = [] if constrained_vertices is None else constrained_vertices
 
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int] cpp_constrained_vertices = np.ascontiguousarray(constrained_vertices, dtype=np.int32)
     cdef PointVector v
@@ -1359,14 +1456,14 @@ def smooth_shape(
     vertices: npt.ArrayLike,
     faces: npt.ArrayLike,
     constrained_vertices: npt.ArrayLike | None = None,
-    time: float = 0.1,
+    time: double = 0.1,
     n_iter: int = 1
 ) -> npt.NDArray:
     """Shape smoothing using mean curvature flow.
 
     Parameters
     ----------
-    time : float
+    time : double
         Determines the step size in the smoothing procedure (higher values
         means more aggressive smoothing).
 
@@ -1382,7 +1479,7 @@ def smooth_shape(
     """
     constrained_vertices = [] if constrained_vertices is None else constrained_vertices
 
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int] cpp_constrained_vertices = np.ascontiguousarray(constrained_vertices, dtype=np.int32)
     cdef PointVector v
@@ -1394,11 +1491,11 @@ def smooth_shape(
 def smooth_shape_by_curvature_threshold(
         vertices: npt.ArrayLike,
         faces: npt.ArrayLike,
-        time: float = 0.1,
+        time: double = 0.1,
         n_iter: int = 1,
-        curv_threshold: float = 0.0,
+        curv_threshold: double = 0.0,
         apply_above_curv_threshold: bool = True,
-        ball_radius: float = -1.0,
+        ball_radius: double = -1.0,
     ) -> npt.NDArray:
     """Mean curvature flow constraining vertices whose curvature is either
     above or below a certain threshold. This allows strict shrinking or
@@ -1414,18 +1511,18 @@ def smooth_shape_by_curvature_threshold(
         Vertices of the surface.
     faces
         Faces of the surface.
-    time : float
+    time : double
         Amount of smoothing to apply at each iteration (higher values means
         more aggressive smoothing).
     n_iter : int
         Number of curvature estimation and smoothing steps to apply.
-    curv_threshold : float
+    curv_threshold : double
         Apply smoothing to vertices above/below `curv_threshold` (default = 0.0).
     apply_above_curv_threshold : bool
         If true, apply smoothing to vertices whose curvature is *above*
         `curv_threshold` (and vice verse if false) (default = True). If
         true (and curv_threshold = 0.0), the surface will strictly shrink.
-    ball_radius : float
+    ball_radius : double
         Smooth curvature estimates within a ball with `ball_radius`. Must
         be > 0.0 except -1.0 which disables smoothing (default = -1.0).
 
@@ -1439,7 +1536,7 @@ def smooth_shape_by_curvature_threshold(
     https://doc.cgal.org/latest/Polygon_mesh_processing/group__PMP__meshing__grp.html#ga57fa999abe8dc557003482444df2a189
     """
     assert ball_radius == -1.0 or ball_radius > 0.0
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef cppbool cpp_apply_above_curv_threshold = apply_above_curv_threshold
     cdef PointVector v
@@ -1476,7 +1573,7 @@ def split_edges(
     """
     face_id = [] if face_id is None else face_id
 
-    cdef np.ndarray[float, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cv = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cf = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int, ndim=2] ce = np.ascontiguousarray(edges, dtype=np.int32)
     cdef np.ndarray[int] cpp_fid = np.ascontiguousarray(face_id, dtype=np.int32)
@@ -1490,14 +1587,14 @@ def split_edges(
 def split_long_edges(
     vertices: npt.NDArray,
     faces: npt.NDArray,
-    sizing: float,
+    sizing: double,
     face_id: npt.NDArray | None = None,
     edges: npt.NDArray | None = None
 ):
     no_edges = edges is None
     face_id = [] if face_id is None else face_id
 
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int, ndim=1] cpp_fid = np.ascontiguousarray(face_id, dtype=np.int32)
     cdef SurfaceMeshWithFaceidAndPMaps out
@@ -1527,10 +1624,10 @@ def split_with_plane(
     intersecting_pairs : npt
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
-    cdef np.ndarray[float] cpp_orig = np.ascontiguousarray(plane_origin, dtype=np.float32)
-    cdef np.ndarray[float] cpp_dir = np.ascontiguousarray(plane_direction, dtype=np.float32)
+    cdef np.ndarray[double] cpp_orig = np.ascontiguousarray(plane_origin, dtype=np.float64)
+    cdef np.ndarray[double] cpp_dir = np.ascontiguousarray(plane_direction, dtype=np.float64)
     cdef SurfaceMesh out
     out = pmp_split_with_plane(cpp_v, cpp_f, cpp_orig, cpp_dir)
     return _from_SurfaceMesh(out)
@@ -1554,16 +1651,16 @@ def split_with_surface(
     -------
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_s_v = np.ascontiguousarray(surface_v, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_s_v = np.ascontiguousarray(surface_v, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_s_f = np.ascontiguousarray(surface_f, dtype=np.int32)
-    cdef np.ndarray[float, ndim=2] cpp_spl_v = np.ascontiguousarray(splitter_v, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_spl_v = np.ascontiguousarray(splitter_v, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_spl_f = np.ascontiguousarray(splitter_f, dtype=np.int32)
     cdef pair[SurfaceMesh,SurfaceMesh] out
     out = pmp_split_with_surface(cpp_s_v, cpp_s_f, cpp_spl_v, cpp_spl_f)
     return _from_SurfaceMesh(out.first),_from_SurfaceMesh(out.second)
 
 def stitch_borders(vertices: npt.NDArray, faces: npt.NDArray) -> tuple[npt.NDArray, npt.NDArray, npt.NDArray, npt.NDArray]:
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef SurfaceMeshWithPMaps out
     out = pmp_stitch_borders(cpp_v, cpp_f)
@@ -1591,7 +1688,7 @@ def tangential_relaxation(
     """
     constrained_vertices = [] if constrained_vertices is None else constrained_vertices
 
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int] cpp_constrained_vertices = np.ascontiguousarray(constrained_vertices, dtype=np.int32)
     cdef PointVector v
@@ -1616,7 +1713,7 @@ def triangle_soup_self_intersections(
     intersecting_pairs : npt
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef IndexVector intersecting_pairs
 

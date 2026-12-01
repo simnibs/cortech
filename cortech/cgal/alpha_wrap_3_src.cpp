@@ -11,8 +11,14 @@ using std::vector;
 using K = CGAL::Exact_predicates_inexact_constructions_kernel;
 using Surface_mesh = CGAL::Surface_mesh<K::Point_3>;
 
+using v_int = vector<int>;
+using v_double = vector<double>;
+
+using vv_int = vector<v_int>;
+using vv_double = vector<v_double>;
+
 cortech::SurfaceMesh aw3_alpha_wrap_3_points(
-    vector<vector<float>> points,
+    vv_double points,
     double alpha,
     double offset)
 {
@@ -24,8 +30,8 @@ cortech::SurfaceMesh aw3_alpha_wrap_3_points(
 
 
 cortech::SurfaceMesh aw3_alpha_wrap_3_surface(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
+    vv_double vertices,
+    vv_int faces,
     double alpha,
     double offset)
 {

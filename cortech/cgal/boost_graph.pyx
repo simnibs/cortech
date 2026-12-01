@@ -5,12 +5,12 @@ import numpy as np
 import numpy.typing as npt
 cimport numpy as np
 
-ctypedef vector[vector[float]] PointVector
+ctypedef vector[vector[double]] PointVector
 ctypedef vector[vector[int]] IndexVector
 
 cdef extern from "boost_graph_src.cpp" namespace "cortech":
     cdef cppclass SurfaceMesh:
-        vector[vector[float]] vertices
+        vector[vector[double]] vertices
         vector[vector[int]] faces
 
 cdef extern from "boost_graph_src.cpp":
@@ -39,7 +39,7 @@ cdef extern from "boost_graph_src.cpp":
 
 # def expand_face_selection(vertices, faces, selection, k):
 #     assert k > 0
-#     cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+#     cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
 #     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
 #     cdef np.ndarray[int, ndim=1] cpp_sel = np.ascontiguousarray(selection, dtype=np.int32)
 #     cdef unsigned int cpp_k = k
@@ -50,7 +50,7 @@ cdef extern from "boost_graph_src.cpp":
 def expand_face_selection_for_removal(vertices, faces, selection):
     assert np.issubdtype(selection.dtype, np.integer)
 
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[int, ndim=1] cpp_sel = np.ascontiguousarray(selection, dtype=np.int32)
     cdef vector[cppbool] out
@@ -59,7 +59,7 @@ def expand_face_selection_for_removal(vertices, faces, selection):
 
 # def expand_vertex_selection(vertices, faces, selection, k):
 #     assert k > 0
-#     cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+#     cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
 #     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
 #     cdef np.ndarray[int, ndim=1] cpp_sel = np.ascontiguousarray(selection, dtype=np.int32)
 #     cdef unsigned int cpp_k = k
@@ -68,7 +68,7 @@ def expand_face_selection_for_removal(vertices, faces, selection):
 #     return np.array(out, dtype=int)
 
 def find_border_edges(vertices: npt.NDArray, faces: npt.NDArray) -> npt.NDArray:
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef IndexVector out
     out = graph_find_border_edges(cpp_v, cpp_f)

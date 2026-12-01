@@ -18,9 +18,20 @@ cgal_helpers_dep = declare_dependency(
 sources: 'cgal_helpers.cpp',
 )
 
+graph_aux = python.extension_module(
+    'graph_aux',
+    'graph_aux.pyx',
+    # cpp_args: [cpp_cgal_macros],
+    # dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
+    dependencies: [numpy_dep],
+    install: true,
+    subdir: cgal_dir,
+)
+
+
 aabb_tree = python.extension_module(
     'aabb_tree',
-    cython_gen_cpp.process('aabb_tree.pyx'),
+    'aabb_tree.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
     install: true,
@@ -29,34 +40,43 @@ aabb_tree = python.extension_module(
 
 alpha_wrap_3 = python.extension_module(
     'alpha_wrap_3',
-    cython_gen_cpp.process('alpha_wrap_3.pyx'),
+    'alpha_wrap_3.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
     install: true,
     subdir: cgal_dir,
 )
 
-# constrained_triangulations = python.extension_module(
-#     'constrained_triangulations',
-#     cython_gen_cpp.process('constrained_triangulations.pyx'),
-#     cpp_args: [cpp_cgal_macros],
-#     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
-#     install: true,
-#     subdir: cgal_dir,
-# )
-
-pmp = python.extension_module(
+boost_graph = python.extension_module(
     'boost_graph',
-    cython_gen_cpp.process('boost_graph.pyx'),
+    'boost_graph.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep], # ceres_dep
     install: true,
     subdir: cgal_dir,
 )
 
+# constrained_triangulations = python.extension_module(
+#     'constrained_triangulations',
+#     'constrained_triangulations.pyx',
+#     cpp_args: [cpp_cgal_macros],
+#     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
+#     install: true,
+#     subdir: cgal_dir,
+# )
+
+optimal_bounding_box = python.extension_module(
+    'optimal_bounding_box',
+    'optimal_bounding_box.pyx',
+    cpp_args: [cpp_cgal_macros],
+    dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
+    install: true,
+    subdir: cgal_dir,
+)
+
 convex_hull_3 = python.extension_module(
     'convex_hull_3',
-    cython_gen_cpp.process('convex_hull_3.pyx'),
+    'convex_hull_3.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
     install: true,
@@ -65,7 +85,7 @@ convex_hull_3 = python.extension_module(
 
 mesh_3 = python.extension_module(
     'mesh_3',
-    cython_gen_cpp.process('mesh_3.pyx'),
+    'mesh_3.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
     install: true,
@@ -74,7 +94,7 @@ mesh_3 = python.extension_module(
 
 pmp = python.extension_module(
     'polygon_mesh_processing',
-    cython_gen_cpp.process('polygon_mesh_processing.pyx'),
+    'polygon_mesh_processing.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep], # ceres_dep
     install: true,
@@ -83,7 +103,7 @@ pmp = python.extension_module(
 
 ss = python.extension_module(
     'surface_mesh_segmentation',
-    cython_gen_cpp.process('surface_mesh_segmentation.pyx'),
+    'surface_mesh_segmentation.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
     install: true,
@@ -92,7 +112,7 @@ ss = python.extension_module(
 
 sms = python.extension_module(
     'surface_mesh_simplification',
-    cython_gen_cpp.process('surface_mesh_simplification.pyx'),
+    'surface_mesh_simplification.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
     install: true,
@@ -101,7 +121,7 @@ sms = python.extension_module(
 
 sms = python.extension_module(
     'surface_mesh_skeletonization',
-    cython_gen_cpp.process('surface_mesh_skeletonization.pyx'),
+    'surface_mesh_skeletonization.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
     install: true,
@@ -110,7 +130,7 @@ sms = python.extension_module(
 
 tetrahedral_remeshing = python.extension_module(
     'tetrahedral_remeshing',
-    cython_gen_cpp.process('tetrahedral_remeshing.pyx'),
+    'tetrahedral_remeshing.pyx',
     cpp_args: [cpp_cgal_macros],
     dependencies: [numpy_dep, cgal_dep, cgal_helpers_dep],
     install: true,

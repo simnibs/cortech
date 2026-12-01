@@ -1,12 +1,12 @@
 #include <iostream>
 #include <stdexcept>
-#include <vector>
 #include <tuple>
+#include <unordered_set>
+#include <vector>
 
 #include <CGAL/Exact_predicates_inexact_constructions_kernel.h>
 #include <CGAL/Polygon_mesh_processing/polygon_soup_to_polygon_mesh.h>
 #include <CGAL/Surface_mesh.h>
-
 #include <CGAL/boost/graph/Euler_operations.h>
 
 #include <cgal_helpers.h>
@@ -20,18 +20,51 @@ using Vertex_index = Surface_mesh::Vertex_index;
 
 using std::vector;
 
+using v_int = vector<int>;
+using v_double = vector<double>;
+
+using vv_int = vector<v_int>;
+using vv_double = vector<v_double>;
+
 namespace cortech {
 
+void check_triangle_soup_for_add_faces(const vv_int& faces, int n_vertices)
+{
+    auto key = [](int a, int b) { return (uint64_t(uint32_t(a)) << 32) | uint32_t(b); };
+    std::unordered_set<uint64_t> directed;
+    directed.reserve(faces.size() * 3);
+    for (const auto& f : faces)
+    {
+        for (int k = 0; k < 3; ++k)
+            if (f[k] < 0 || f[k] >= n_vertices){
+                throw std::runtime_error(
+                    // std::format("Bad face index {} (number of vertices is {})!", f[k], n_vertices)
+                    "Bad face index " + std::to_string(f[k]) + " (number of vertices is " + std::to_string(n_vertices) + ")"
+                );
+            }
+
+        if (f[0] == f[1] || f[1] == f[2] || f[0] == f[2]){
+            throw std::runtime_error(
+                // std::format("Degenerate face [{}, {}, {}]!", f[0], f[1], f[2])
+                "Degenerate face [" + std::to_string(f[0]) + ", " + std::to_string(f[1]) + ", " + std::to_string(f[2]) + "]"
+            );
+        }
+        for (int k = 0; k < 3; ++k){
+            if (!directed.insert(key(f[k], f[(k + 1) % 3])).second)
+            throw std::runtime_error("Duplicate halfedge [" + std::to_string(f[k]) + " -> " + std::to_string(f[(k+1) % 3]) + "]");
+        }
+    }
+}
 
 // Build Surface_mesh manually and force adding faces which will create a
 // non-manifold topology!
-Surface_mesh force_from_polygon_soup(
-    const vector<vector<float>> &vertices,
-    const vector<vector<int>> &faces)
+Surface_mesh force_from_polygon_soup(const vv_double &vertices, const vv_int &faces)
 {
     Surface_mesh mesh;
     int n_vertices = vertices.size();
     int n_faces = faces.size();
+
+    check_triangle_soup_for_add_faces(faces, n_vertices);
 
     vector<Vertex_index> v2v(n_vertices); // index to Vertex_index
     for (int i = 0; i < n_vertices; ++i)
@@ -39,7 +72,7 @@ Surface_mesh force_from_polygon_soup(
         auto &v = vertices[i];
         v2v[i] = mesh.add_vertex(Point_3(v[0], v[1], v[2]));
     }
-    vector<int> f(3);
+    v_int f(3);
     vector<std::array<Vertex_index,3>> faces_as_vertex_handles;
     faces_as_vertex_handles.reserve(n_faces);
     for (int i = 0; i < n_faces; ++i)
@@ -55,17 +88,14 @@ Surface_mesh force_from_polygon_soup(
     It doesn't seem to be an official function though.
     */
     CGAL::Euler::add_faces(faces_as_vertex_handles, mesh);
-    if (mesh.number_of_faces() < n_faces)
-        throw std::runtime_error("Some faces were not added to the mesh. Please check CGAL::Euler::add_faces.");
 
     return mesh;
 }
 
 // Build Surface_mesh manually and return the index to Vertex_index mapping
 std::pair<Surface_mesh, vector<Vertex_index>> from_polygon_soup_with_vertex_map(
-    const vector<vector<float>> &vertices,
-    const vector<vector<int>> &faces,
-    bool check_polygon_soup)
+    const vv_double &vertices, const vv_int &faces, bool check_polygon_soup
+)
 {
     Surface_mesh mesh;
     if (check_polygon_soup){
@@ -82,19 +112,20 @@ std::pair<Surface_mesh, vector<Vertex_index>> from_polygon_soup_with_vertex_map(
         auto &v = vertices[i];
         v2v[i] = mesh.add_vertex(Point_3(v[0], v[1], v[2]));
     }
-    vector<int> f(3);
+    v_int f(3);
     for (int i = 0; i < n_faces; ++i)
     {
         auto &f = faces[i];
         mesh.add_face(v2v[f[0]], v2v[f[1]], v2v[f[2]]);
     }
+    if (mesh.number_of_faces() < faces.size())
+        throw std::runtime_error("Some faces could not be added to the mesh!");
     return std::make_pair(mesh, v2v);
 }
 
 std::tuple<Surface_mesh, vector<Vertex_index>, vector<Face_index>> from_polygon_soup_with_vertex_and_face_map(
-    const vector<vector<float>> &vertices,
-    const vector<vector<int>> &faces,
-    bool check_polygon_soup)
+    const vv_double &vertices, const vv_int &faces, bool check_polygon_soup
+)
 {
     Surface_mesh mesh;
     if (check_polygon_soup){
@@ -117,14 +148,14 @@ std::tuple<Surface_mesh, vector<Vertex_index>, vector<Face_index>> from_polygon_
             throw std::runtime_error("Failed to add face");
         f2f.push_back(fi);
     }
-
+    if (mesh.number_of_faces() < faces.size())
+        throw std::runtime_error("Some faces could not be added to the mesh!");
     return std::make_tuple(mesh, v2v, f2f);
 }
 
 Surface_mesh from_polygon_soup(
-    const vector<vector<float>> &vertices,
-    const vector<vector<int>> &faces,
-    bool check_polygon_soup)
+    const vv_double &vertices, const vv_int &faces, bool check_polygon_soup
+)
 {
     Surface_mesh mesh;
     if (check_polygon_soup){
@@ -134,12 +165,14 @@ Surface_mesh from_polygon_soup(
     }
     auto points = vertices_to_point3(vertices);
     CGAL::Polygon_mesh_processing::polygon_soup_to_polygon_mesh(points, faces, mesh);
+    if (mesh.number_of_faces() < faces.size())
+        throw std::runtime_error("Some faces could not be added to the mesh!");
     return mesh;
 }
 
 Surface_mesh from_polygon_soup(
     const vector<Point_3> &points,
-    const vector<vector<int>> &faces,
+    const vv_int &faces,
     bool check_polygon_soup)
 {
     Surface_mesh mesh;
@@ -152,51 +185,51 @@ Surface_mesh from_polygon_soup(
     return mesh;
 }
 
-vector<Point_3> vertices_to_point3(const vector<vector<float>> &vertices)
+vector<Point_3> vertices_to_point3(const vv_double &vertices)
 {
-    vector<Point_3> points(vertices.size());
-    int i = 0;
+    vector<Point_3> points;
+    points.reserve(vertices.size());
     for (auto v : vertices)
-        points[i++] = Point_3(v[0], v[1], v[2]);
+        points.push_back(Point_3(v[0], v[1], v[2]));
     return points;
 }
 
-vector<vector<float>> point3_to_vertices(const vector<Point_3> &points)
+vv_double point3_to_vertices(const vector<Point_3> &points)
 {
-    vector<vector<float>> vertices(points.size(), vector<float>(3));
+    vv_double vertices(points.size(), v_double(3));
     int i = 0;
     for (Point_3 p : points)
     {
         auto &v = vertices[i++];
-        v[0] = (float)p.x();
-        v[1] = (float)p.y();
-        v[2] = (float)p.z();
+        v[0] = (double)p.x();
+        v[1] = (double)p.y();
+        v[2] = (double)p.z();
     }
     return vertices;
 }
 
-vector<vector<float>> extract_vertices(const Surface_mesh &mesh)
+vv_double extract_vertices(const Surface_mesh &mesh)
 {
     // Extract vertices from a Surface_mesh into a vector of vectors.
     int n_vertices = mesh.number_of_vertices();
-    vector<vector<float>> vertices(n_vertices, vector<float>(3));
+    vv_double vertices(n_vertices, v_double(3));
 
     for (Vertex_index vi : mesh.vertices())
     {
         Point_3 p = mesh.point(vi);
         auto &v = vertices[vi];
-        v[0] = (float)p.x();
-        v[1] = (float)p.y();
-        v[2] = (float)p.z();
+        v[0] = (double)p.x();
+        v[1] = (double)p.y();
+        v[2] = (double)p.z();
     }
     return vertices;
 };
 
-vector<vector<int>> extract_faces(const Surface_mesh &mesh)
+vv_int extract_faces(const Surface_mesh &mesh)
 {
     // Extract faces from a Surface_mesh into a vector of vectors.
     int n_faces = mesh.number_of_faces();
-    vector<vector<int>> faces(n_faces, vector<int>(3));
+    vv_int faces(n_faces, v_int(3));
 
     // for each face index, iterate over its halfedges and return all `target` vertices
     int i = 0;
@@ -223,12 +256,12 @@ SurfaceMesh extract_vertices_and_faces(const Surface_mesh &mesh)
 // {
 //     // Get vertices
 //     template <typename TR>
-//     std::pair<vector<vector<float>>, std::unordered_map<Tr::Vertex_handle, int>> get_vertices(Tr &tr)
+//     std::pair<vv_double, std::unordered_map<Tr::Vertex_handle, int>> get_vertices(Tr &tr)
 //     {
 //         int i;
 
 //         std::unordered_map<Tr::Vertex_handle, int> vertex_to_index;
-//         vector<vector<float>> vertices(tr.number_of_vertices(), vector<float>(3));
+//         vv_double vertices(tr.number_of_vertices(), v_double(3));
 //         i = 0;
 //         for (auto v : tr.finite_vertex_handles())
 //         {
@@ -243,7 +276,7 @@ SurfaceMesh extract_vertices_and_faces(const Surface_mesh &mesh)
 //     }
 
 //     template <typename TR>
-//     vector<vector<int>> get_cells(
+//     vv_int get_cells(
 //         Tr &tr,
 //         std::unordered_map<Tr::Vertex_handle, int> vertex_to_index)
 //     {
@@ -253,7 +286,7 @@ SurfaceMesh extract_vertices_and_faces(const Surface_mesh &mesh)
 //         // tr.number_of_cells()                 domain cells, infinite cells, facets
 //         // tr.number_of_finite_cells()          domain cells, infinite cells
 //         int n_cells = tr.number_of_cells();
-//         vector<vector<int>> cells(n_cells, vector<int>(4));
+//         vv_int cells(n_cells, v_int(4));
 //         i = 0;
 //         for (auto c : tr.finite_cell_handles()) // iterator over cell *handles*
 //         {

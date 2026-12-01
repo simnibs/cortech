@@ -1,19 +1,3 @@
-// Copyright (c) 2023 GeometryFactory (France).
-// All rights reserved.
-//
-// This file is part of CGAL (www.cgal.org).
-//
-// $URL$
-// $Id$
-// SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Commercial
-//
-//
-// Author(s)     : Jane Tournois
-//
-//******************************************************************************
-// File Description : Defines a sizing field adapted to a triangulation
-//******************************************************************************
-
 #include <CGAL/license/Tetrahedral_remeshing.h>
 
 #include <CGAL/Tetrahedral_remeshing_sizing_field.h>
@@ -58,7 +42,8 @@ private:
   typedef typename Tr::Cell_handle              Cell_handle;
   typedef typename Tr::Cell::Surface_patch_index Surface_patch_index;
   typedef typename std::unordered_map<Vertex_handle, FT> Size_map;
-  typedef typename std::unordered_set<Tr_point> Size_set;
+//   typedef typename std::unordered_set<Tr_point> Size_set;
+  typedef typename std::unordered_set<Point_3> Size_set;
 
   struct Point_with_info
   {
@@ -107,20 +92,15 @@ public:
         Splitter(),
         Kd_traits(Point_property_map())
     )
-    , m_kd_tree_0(
-        points_with_info_from_size_map(tr, size_map_dim0),
-        Splitter(),
-        Kd_traits(Point_property_map())
-    )
+    , m_corners()
     , m_nb_neighbors_dim3()
     , m_nb_neighbors_dim2()
     {
         m_kd_tree_3.build();
         m_kd_tree_2.build();
-        m_kd_tree_0.build();
+        m_corners = size_map_dim0;
         m_nb_neighbors_dim3 = nb_neighbors_dim3;
         m_nb_neighbors_dim2 = nb_neighbors_dim2;
-        // m_facet_patch_is_constrained = std::get<int>(facet_patch_is_constrained);
     }
 
 private:
@@ -153,58 +133,36 @@ private:
             points.push_back(Point_with_info{ centroid(tr.tetrahedron(c)), size, 3 });
 
         }
-        // std::cout << "kdtree of dim = 3 has size " << points.size() << std::endl;
 
         return points;
-        }
+    }
 
     std::vector<Point_with_info> points_with_info_dim2(
         const Tr& tr, const Size_map& size_map) const
     {
-        // dim = 3 : inside volume
+        // dim = 2 : on facet
+        // add vertices on facets/interfaces and facet centroids
         namespace Tet_remeshing = CGAL::Tetrahedral_remeshing;
         auto cp = tr.geom_traits().construct_point_3_object();
-
+        std::unordered_set<Vertex_handle> surface_vertices;
         std::vector<Point_with_info> points;
-        // points.reserve(tr.number_of_vertices());
-        for (const Vertex_handle v : tr.finite_vertex_handles())
+        for (const Facet& f : tr.finite_facets())
         {
-            if (v->in_dimension() < 3)
-            {
-                FT size = size_map.at(v);
-                if (CGAL::is_zero(size))
-                    continue;
-                points.push_back(Point_with_info{ cp(tr.point(v)), size, v->in_dimension() });
-            }
+            const Cell_handle c = f.first;
+            const Cell_handle n = c->neighbor(f.second);
+            if (!c->is_facet_on_surface(f.second) && c->subdomain_index() == n->subdomain_index())
+                continue; // not a surface/interface facet
+            const FT size = average_around_facet(tr, f, size_map);
+            if (!CGAL::is_zero(size))
+                points.push_back(Point_with_info{ centroid(tr.triangle(f)), size, 2 });
+            for (Vertex_handle v : tr.vertices(f))
+                surface_vertices.insert(v);
         }
-
-        // add points on surface facets
-        for (const Cell_handle c : tr.finite_cell_handles())
-        {
-            for (int i = 0; i < 4; ++i)
-            {
-                const Cell_handle cn = c->neighbor(i);
-                if(c->is_facet_on_surface(i))
-                {
-                    FT size = average_around_facet(tr, Facet(c, i), size_map);
-                    if (CGAL::is_zero(size))
-                        continue;
-                    points.push_back(Point_with_info{ centroid(tr.triangle(c, i)), size, 2 });
-                }
-            }
+        for (Vertex_handle v : surface_vertices) {
+            const FT size = size_map.at(v);
+            if (!CGAL::is_zero(size))
+                points.push_back(Point_with_info{ cp(tr.point(v)), size, 2 });
         }
-        return points;
-    }
-
-    std::vector<Point_with_info> points_with_info_from_size_map(
-        const Tr& tr, const Size_set& size_map) const
-    {
-        // dim = 0 : "corners"
-        std::vector<Point_with_info> points;
-        points.reserve(size_map.size());
-        for (auto const& p : size_map)
-            points.push_back(Point_with_info{p, FT(1e6), 0});
-        // std::cout << "kdtree of size map has size = " << points.size() << std::endl;
         return points;
     }
 
@@ -232,50 +190,9 @@ public:
     // FT operator()(const Point_3& p, const int& dim, const Index& ) const
     FT operator()(const Point_3& p, const int& dim, const Index& index) const
     {
-
-        if (dim == 0){
-            // return FT(1e6);
-        // }
-
-            // search only for a single nearest neighbor (no interpolation)
-            // in the dim 0 kdtree
-            Point_property_map pp_map;
-            Distance dist(pp_map);
-
-            // std::cout << "dim = " << dim << " :: index = " << std::get<int>(index) << std::endl;
-            const auto sqd = GT().compute_squared_distance_3_object();
-
-            Neighbor_search search(m_kd_tree_0, p, 1, 0.0, true, dist);
-
-            for (const auto& neighbor : search)
-            {
-                [[maybe_unused]] const auto& [n, size, dimension] = neighbor.first;
-                FT distance = sqd(p, n);
-                if( CGAL::is_zero(distance)){
-                    // std::cout << "  OK returning size " << size << std::endl;
-                    return FT(size);
-                }
-                // else {
-                //     std::cout << "dim 0 : squared distance = " << distance << std::endl;
-                //     std::cout << "  p : " << p.x() << " " << p.y() << " " << p.z() << std::endl;
-                //     std::cout << "  n : " << n.x() << " " << n.y() << " " << n.z() << std::endl;
-                //     std::cout << "  [ next kdtree ]" << std::endl;
-                // }
-            }
-        }
-
-        // else go on and do a proper search because this is not one of the points in this kdtree
-
-        // // check if the point is on a constrained domain
-        // if (dim == 2) {
-        //     // std::cout << "dim = " << dim << " :: index = " << std::get<int>(index) << std::endl;
-        //     // if (std::get<int>(index) == 1020){
-        //     //     std::cout << "dim = " << dim << " :: index = " << std::get<int>(index) << " " << m_facet_patch_is_constrained << std::endl;
-        //     // }
-
-        //     // index is std::variant (Subdomain_index/Surface_patch_index/Curve_index/Corner_index)
-        //     // "get" to get the actual integer associated with index
-        // }
+        if (dim == 0 && m_corners.count(p) != 0)   // or .contains(p) in C++20
+        // if (dim == 0 && m_corners.contains(p))
+            return FT(1e6);
 
         // otherwise, perform kdtree search
 
@@ -298,11 +215,9 @@ public:
         for (const auto& neighbor : search)
         {
             [[maybe_unused]] const auto& [pi, size, dimension] = neighbor.first;
-
             max_size = (std::max)(max_size, size);
-
-            if( (dim == 3 && dimension == dim) //volume point
-                || (dim < 3  && dimension < 3) )  //surface point
+            if ((dim == 3 && dimension == dim) || // volume point
+                (dim < 3  && dimension < 3))      //surface point
             {
                 neighbors.push_back(neighbor.first);
             }
@@ -368,7 +283,8 @@ private:
 private:
     Kd_tree m_kd_tree_3; //volumes
     Kd_tree m_kd_tree_2; //surfaces
-    Kd_tree m_kd_tree_0; //corners
+    // Kd_tree m_kd_tree_0; //corners
+    std::unordered_set<Point_3> m_corners;
     int m_nb_neighbors_dim3;
     int m_nb_neighbors_dim2;
 };//end of class Precomputed_sizing_field

@@ -15,11 +15,17 @@ using edges_size_type = boost::graph_traits<Surface_mesh>::edges_size_type;
 using vertex_descriptor = Surface_mesh::Vertex_index;
 using face_descriptor = boost::graph_traits<Surface_mesh>::face_descriptor;
 
+using v_int = vector<int>;
+using v_double = vector<double>;
+
+using vv_int = vector<v_int>;
+using vv_double = vector<v_double>;
+
 namespace SMS = CGAL::Surface_mesh_simplification;
 
 cortech::SurfaceMesh sms_simplify(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
+    vv_double vertices,
+    vv_int faces,
     int stop_face_count)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);

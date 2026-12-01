@@ -1,6 +1,5 @@
 from libcpp cimport bool as cppbool
 from libcpp.vector cimport vector
-# from libcpp.pair cimport pair
 import numpy as np
 import numpy.typing as npt
 cimport numpy as np
@@ -14,6 +13,9 @@ cdef extern from "aabb_tree_src.cpp" nogil:
         vector[vector[double]] query_hints,
         cppbool accelerate_distance_queries,
     )
+    vector[double] aabb_point_enclosed_by_mesh(
+        vector[vector[double]] vertices, vector[vector[int]] faces
+    )
     # pair[vector[vector[double]], vector[int]] aabb_closest_point_and_primitive(
     #     vector[vector[double]] vertices,
     #     vector[vector[int]] faces,
@@ -24,35 +26,44 @@ cdef extern from "aabb_tree_src.cpp" nogil:
 
 
 def distance(
-        vertices: npt.NDArray,
-        faces: npt.NDArray,
-        query_points: npt.NDArray,
-        query_hints: npt.NDArray | None = None,
-        accelerate_distance_queries: bool = True,
-    ) -> npt.NDArray:
+    vertices: npt.ArrayLike,
+    faces: npt.ArrayLike,
+    query_points: npt.ArrayLike,
+    query_hints: npt.ArrayLike | None = None,
+    accelerate_distance_queries: bool = True,
+) -> npt.NDArray:
     """
 
     """
+    query_hints = np.array([[]], np.float64) if query_hints is None else query_hints
+
     cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef np.ndarray[double, ndim=2] cpp_qp = np.ascontiguousarray(query_points, dtype=np.float64)
-    query_hints = np.array([[]], dtype=np.float64) if query_hints is None else query_hints
     cdef np.ndarray[double, ndim=2] cpp_qhp = np.ascontiguousarray(query_hints, dtype=np.float64)
     cdef cppbool cpp_accelerate_distance_queries = accelerate_distance_queries
     cdef vector[double] out
 
     out = aabb_distance(cpp_v, cpp_f, cpp_qp, cpp_qhp, cpp_accelerate_distance_queries)
 
-    return np.array(out, dtype=query_points.dtype)
+    return np.array(out, float)
 
+def point_enclosed_by_mesh(vertices, faces):
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
+    cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
+    cdef vector[double] out
+
+    out = aabb_point_enclosed_by_mesh(cpp_v, cpp_f)
+
+    return np.array(out, float)
 
 # def closest_point_and_primitive(
-#         vertices: npt.NDArray,
-#         faces: npt.NDArray,
-#         query_points: npt.NDArray,
-#         query_hints: npt.NDArray | None = None,
+#         vertices: npt.ArrayLike,
+#         faces: npt.ArrayLike,
+#         query_points: npt.ArrayLike,
+#         query_hints: npt.ArrayLike | None = None,
 #         accelerate_distance_queries: bool = True,
-#     ) -> npt.NDArray:
+#     ) -> npt.ArrayLike:
 #     """
 
 #     """

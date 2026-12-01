@@ -7,7 +7,7 @@ cimport numpy as np
 
 cdef extern from "mesh_3_src.cpp" namespace "cortech":
     cdef cppclass VolumeMeshWithPMaps:
-        vector[vector[float]] vertices
+        vector[vector[double]] vertices
         vector[vector[int]] faces
         vector[vector[int]] cells
         vector[int] faces_pmap
@@ -16,50 +16,50 @@ cdef extern from "mesh_3_src.cpp" namespace "cortech":
 
 cdef extern from "mesh_3_src.cpp" nogil:
     VolumeMeshWithPMaps mesh3_make_mesh(
-        vector[vector[float]] vertices,
+        vector[vector[double]] vertices,
         vector[vector[int]] faces,
-        float edge_size,
-        float cell_radius_edge_ratio,
-        float cell_size,
-        float face_angle,
-        float facet_distance,
-        float facet_size
+        double edge_size,
+        double cell_radius_edge_ratio,
+        double cell_size,
+        double face_angle,
+        double facet_distance,
+        double facet_size
     )
 
     VolumeMeshWithPMaps mesh3_make_mesh_bounding(
-        vector[vector[float]] v_inside,
+        vector[vector[double]] v_inside,
         vector[vector[int]] f_inside,
-        vector[vector[float]] v_bounding,
+        vector[vector[double]] v_bounding,
         vector[vector[int]] f_bounding,
-        float edge_size,
-        float cell_radius_edge_ratio,
-        float cell_size,
-        float face_angle,
-        float facet_distance,
-        float facet_size
+        double edge_size,
+        double cell_radius_edge_ratio,
+        double cell_size,
+        double face_angle,
+        double facet_distance,
+        double facet_size
     )
 
     # VolumeMeshWithPMaps mesh3_make_mesh_from_surfaces(
-    #     vector[vector[vector[float]]] vertices,
+    #     vector[vector[vector[double]]] vertices,
     #     vector[vector[vector[int]]] faces,
-    #     float edge_size,
-    #     float cell_radius_edge_ratio,
-    #     float cell_size,
-    #     float face_angle,
-    #     float facet_distance,
-    #     float facet_size
+    #     double edge_size,
+    #     double cell_radius_edge_ratio,
+    #     double cell_size,
+    #     double face_angle,
+    #     double facet_distance,
+    #     double facet_size
     # )
 
     VolumeMeshWithPMaps mesh3_make_mesh_complex(
-        vector[vector[vector[float]]] vertices,
+        vector[vector[vector[double]]] vertices,
         vector[vector[vector[int]]] faces,
         vector[pair[int,int]] incident_subdomains,
-        float edge_size,
-        float cell_radius_edge_ratio,
-        float cell_size,
-        float face_angle,
-        float facet_distance,
-        float facet_size
+        double edge_size,
+        double cell_radius_edge_ratio,
+        double cell_size,
+        double face_angle,
+        double facet_distance,
+        double facet_size
     )
 
 def make_mesh(
@@ -72,7 +72,7 @@ def make_mesh(
     facet_distance: float,
     facet_size: float
 ):
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef VolumeMeshWithPMaps out
 
@@ -105,9 +105,9 @@ def make_mesh_bounding(
     facet_distance: float,
     facet_size: float
 ):
-    cdef np.ndarray[float, ndim=2] cpp_vi = np.ascontiguousarray(v_inside, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_vi = np.ascontiguousarray(v_inside, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_fi = np.ascontiguousarray(f_inside, dtype=np.int32)
-    cdef np.ndarray[float, ndim=2] cpp_vb = np.ascontiguousarray(v_bounding, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_vb = np.ascontiguousarray(v_bounding, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_fb = np.ascontiguousarray(f_bounding, dtype=np.int32)
     cdef VolumeMeshWithPMaps out
 
@@ -141,8 +141,8 @@ def make_mesh_bounding(
 #     facet_distance: float,
 #     facet_size: float
 # ):
-#     cdef vector[vector[vector[float]]] cpp_v = [np.ascontiguousarray(v, dtype=np.float32) for v in vertices]
-#     cdef vector[vector[vector[int]]] cpp_f = [np.ascontiguousarray(f, dtype=np.int32) for f in faces]
+#     cdef vector[vector[vector[float]]] cpp_v = [np.ascontiguousarray(v, dtype=np.float64) for v in vertices]
+#     cdef vector[vector[vector[int]]] cpp_f = [np.ascontiguousarray(f, dtype=np.int64) for f in faces]
 #     cdef VolumeMeshWithPMaps out
 
 #     out = mesh3_make_mesh_from_surfaces(
@@ -174,7 +174,7 @@ def make_mesh_complex(
     facet_distance: float,
     facet_size: float
 ):
-    cdef vector[vector[vector[float]]] cpp_v = [np.ascontiguousarray(v, dtype=np.float32) for v in vertices]
+    cdef vector[vector[vector[double]]] cpp_v = [np.ascontiguousarray(v, dtype=np.float64) for v in vertices]
     cdef vector[vector[vector[int]]] cpp_f = [np.ascontiguousarray(f, dtype=np.int32) for f in faces]
     cdef vector[pair[int,int]] cpp_incident_subdomains = incident_subdomains
     cdef VolumeMeshWithPMaps out

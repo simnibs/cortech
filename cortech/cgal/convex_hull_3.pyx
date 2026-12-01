@@ -6,15 +6,15 @@ cimport numpy as np
 
 cdef extern from "convex_hull_3_src.cpp" namespace "cortech":
     cdef cppclass SurfaceMesh:
-        vector[vector[float]] vertices
+        vector[vector[double]] vertices
         vector[vector[int]] faces
 
 cdef extern from "convex_hull_3_src.cpp" nogil:
     SurfaceMesh convex_hull_3(
-        vector[vector[float]] vertices,
+        vector[vector[double]] vertices,
     )
 
-def convex_hull(vertices: npt.NDArray) -> tuple[npt.NDArray, npt.NDArray]:
+def convex_hull(vertices: npt.ArrayLike) -> tuple[npt.NDArray, npt.NDArray]:
     """Compute the intersecting pairs of triangles in a surface mesh.
 
     Parameters
@@ -28,7 +28,7 @@ def convex_hull(vertices: npt.NDArray) -> tuple[npt.NDArray, npt.NDArray]:
     intersecting_pairs : npt
 
     """
-    cdef np.ndarray[float, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float32)
+    cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef SurfaceMesh out
 
     out = convex_hull_3(cpp_v)

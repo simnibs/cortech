@@ -18,17 +18,22 @@ using Face_index = Surface_mesh::Face_index;
 using Halfedge_index = Surface_mesh::Halfedge_index;
 using Vertex_index = Surface_mesh::Vertex_index;
 
+using v_int = vector<int>;
+using v_double = vector<double>;
 
-vector<vector<int>> graph_find_border_edges(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+using vv_int = vector<v_int>;
+using vv_double = vector<v_double>;
+
+vv_int graph_find_border_edges(
+    vv_double vertices,
+    vv_int faces)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
     // we don't know how many edges are border edges but preallocate too much
     // memory and resize later
     int n_edges = mesh.number_of_edges();
-    vector<vector<int>> edges(n_edges, vector<int>(2));
+    vv_int edges(n_edges, v_int(2));
     int i = 0;
     for (Edge_index e : mesh.edges())
     {
@@ -44,9 +49,9 @@ vector<vector<int>> graph_find_border_edges(
 }
 
 vector<bool> graph_expand_face_selection_for_removal(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> selection)
+    vv_double vertices,
+    vv_int faces,
+    v_int selection)
 {
     auto [mesh, v2v, f2f] = cortech::from_polygon_soup_with_vertex_and_face_map(vertices, faces);
 
@@ -70,10 +75,10 @@ vector<bool> graph_expand_face_selection_for_removal(
 }
 
 /*
-vector<int> graph_expand_face_selection(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> selection,
+v_int graph_expand_face_selection(
+    vv_double vertices,
+    vv_int faces,
+    v_int selection,
     unsigned int k)
 {
     auto [mesh, v2v, f2f] = cortech::from_polygon_soup_with_vertex_and_face_map(vertices, faces);
@@ -91,11 +96,11 @@ vector<int> graph_expand_face_selection(
     CGAL::expand_face_selection(
         selection_as_face_index, mesh, k, is_selected, std::back_inserter(out));
 
-    vector<int> result;
+    v_int result;
     result.reserve(out.size());
     for (Face_index f : out)
         result.push_back(f.idx());
-    // vector<int> out_as_int(out.begin(), out.end());
+    // v_int out_as_int(out.begin(), out.end());
     // results;
     // for (f :  is_selected)
     //     result.push_back();
@@ -103,10 +108,10 @@ vector<int> graph_expand_face_selection(
     return result;
 }
 
-vector<int> graph_expand_vertex_selection(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> selection,
+v_int graph_expand_vertex_selection(
+    vv_double vertices,
+    vv_int faces,
+    v_int selection,
     unsigned int k)
 {
     auto [mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
@@ -120,7 +125,7 @@ vector<int> graph_expand_vertex_selection(
     vector<Vertex_index> out;
     CGAL::expand_vertex_selection(
         selection_as_vertex_index, mesh, k, is_selected, std::back_inserter(out));
-    vector<int> out_as_int(out.begin(), out.end());
+    v_int out_as_int(out.begin(), out.end());
     return out_as_int;
 }
     */

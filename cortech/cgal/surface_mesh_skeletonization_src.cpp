@@ -21,9 +21,15 @@ using Skeleton = Skeletonization::Skeleton;
 typedef Skeleton::vertex_descriptor Skeleton_vertex;
 typedef Skeleton::edge_descriptor Skeleton_edge;
 
+using v_int = vector<int>;
+using v_double = vector<double>;
+
+using vv_int = vector<v_int>;
+using vv_double = vector<v_double>;
+
 cortech::SurfaceMesh smskel_skeletonize(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+    vv_double vertices,
+    vv_int faces)
 {
     int i;
 
@@ -39,7 +45,7 @@ cortech::SurfaceMesh smskel_skeletonize(
         v2v[v] = i++;
     }
 
-    vector<vector<int>> skel_edges(boost::num_edges(skeleton));
+    vv_int skel_edges(boost::num_edges(skeleton));
     i = 0;
     for (Skeleton_edge e : CGAL::make_range(boost::edges(skeleton)))
     {
@@ -47,12 +53,12 @@ cortech::SurfaceMesh smskel_skeletonize(
     }
 
     // vertices
-    vector<vector<float>> skel_vertices(boost::num_vertices(skeleton));
+    vv_double skel_vertices(boost::num_vertices(skeleton));
     i = 0;
     for (Skeleton_vertex v : CGAL::make_range(boost::vertices(skeleton)))
     {
         K::Point_3 &p = skeleton[v].point;
-        skel_vertices[i++] = {(float)p.x(), (float)p.y(), (float)p.z()};
+        skel_vertices[i++] = {(double)p.x(), (double)p.y(), (double)p.z()};
     }
     // Output skeleton points and the corresponding surface points
     // for (vertex_descriptor vd : skeleton[v].vertices)

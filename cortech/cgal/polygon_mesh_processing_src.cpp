@@ -11,7 +11,7 @@
 
 #include <CGAL/Polygon_mesh_processing/Adaptive_sizing_field.h>
 #include <CGAL/Polygon_mesh_processing/angle_and_area_smoothing.h>
-// #include <CGAL/Polygon_mesh_processing/autorefinement.h>
+#include <CGAL/Polygon_mesh_processing/autorefinement.h>
 #include <CGAL/Polygon_mesh_processing/clip.h>
 #include <CGAL/Polygon_mesh_processing/connected_components.h>
 #include <CGAL/Polygon_mesh_processing/corefinement.h>
@@ -50,18 +50,25 @@ using Vertex_index = Surface_mesh::Vertex_index;
 
 namespace PMP = CGAL::Polygon_mesh_processing;
 
+// vectors of different types
+using v_int = vector<int>;
+using v_double = vector<double>;
+
+using vv_int = vector<v_int>;
+using vv_double = vector<v_double>;
+
 // struct MeshOutput
 // {
-//     vector<vector<float>> vertices;
-//     vector<vector<int>> faces;
+//     vv_double vertices;
+//     vv_int faces;
 // };
 
 // struct MeshWithPMaps
 // {
-//     vector<vector<float>> vertices;
-//     vector<vector<int>> faces;
-//     vector<int> vertices_pmap;
-//     vector<int> faces_pmap;
+//     vv_double vertices;
+//     vv_int faces;
+//     v_int vertices_pmap;
+//     v_int faces_pmap;
 // };
 
 // Surface_mesh::Property_map<Vertex_index, int> make_vertex_id_map(
@@ -88,27 +95,27 @@ Surface_mesh::Property_map<Face_index, int> make_face_id_map(
     return f_id;
 }
 
-vector<int> vertex_property_map_to_vector(
+v_int vertex_property_map_to_vector(
     Surface_mesh mesh, std::string name)
 {
     // pmap is std::optional< ... >
     auto pmap = mesh.property_map<Vertex_index, int>(name);
     assert(pmap);
     auto pmap_value = pmap.value();
-    vector<int> v_map_vec(mesh.number_of_vertices());
+    v_int v_map_vec(mesh.number_of_vertices());
     int i = 0;
     for (auto v : mesh.vertices())
         v_map_vec[i++] = pmap_value[v];
     return v_map_vec;
 }
-vector<int> face_property_map_to_vector(
+v_int face_property_map_to_vector(
     Surface_mesh mesh,
     std::string name)
 {
     auto pmap = mesh.property_map<Face_index, int>(name);
     assert(pmap);
     auto pmap_value = pmap.value();
-    vector<int> f_map_vec(mesh.number_of_faces());
+    v_int f_map_vec(mesh.number_of_faces());
     int i = 0;
     for (auto f : mesh.faces())
         f_map_vec[i++] = pmap_value[f];
@@ -126,7 +133,7 @@ void add_property_map_face_id(Surface_mesh &mesh, std::string name = "f:original
 
 Surface_mesh::Property_map<Face_index, int> add_property_map_face_patch_id(
     Surface_mesh &mesh,
-    vector<int> &face_id,
+    v_int &face_id,
     std::string name = "f:patch_id"
 ){
     auto face_patch_map = mesh.add_property_map<Face_index, int>(name, -1).first;
@@ -147,7 +154,7 @@ void add_property_map_vertex_id(Surface_mesh &mesh, std::string name = "v:origin
         orig_v_id[v] = i++;
 }
 
-vector<Face_index> index_vector_to_face_range(vector<int> face_is_selected){
+vector<Face_index> index_vector_to_face_range(v_int face_is_selected){
     vector<Face_index> face_range;
     face_range.reserve(face_is_selected.size());
     for (int f : face_is_selected)
@@ -157,7 +164,7 @@ vector<Face_index> index_vector_to_face_range(vector<int> face_is_selected){
 
 std::set<Edge_index> make_edge_set(
     const Surface_mesh &mesh,
-    const vector<vector<int>> &constrained_edges,
+    const vv_int &constrained_edges,
     const vector<Vertex_index> &v2v)
 {
     std::set<Edge_index> edge_indices; // constrained_edges.size()
@@ -171,10 +178,9 @@ std::set<Edge_index> make_edge_set(
     return edge_indices;
 }
 
-
 vector<Edge_index> make_edge_vector(
     const Surface_mesh &mesh,
-    const vector<vector<int>> &edges,
+    const vv_int &edges,
     const vector<Vertex_index> &v2v)
 {
     vector<Edge_index> container;
@@ -191,7 +197,7 @@ vector<Edge_index> make_edge_vector(
 
 std::set<Halfedge_index> make_halfedge_set(
     const Surface_mesh &mesh,
-    const vector<vector<int>> &edges,
+    const vv_int &edges,
     const vector<Vertex_index> &v2v)
 {
     std::set<Halfedge_index> set; // constrained_edges.size()
@@ -212,7 +218,7 @@ std::set<Halfedge_index> make_halfedge_set(
 template<typename Container>
 Container make_halfedge_container(
     const Surface_mesh &mesh,
-    const vector<vector<int>> &edges,
+    const vv_int &edges,
     const vector<Vertex_index> &v2v)
 {
     Container container;
@@ -233,7 +239,7 @@ Container make_halfedge_container(
 
 CGAL::Boolean_property_map<std::set<Edge_index>> make_edge_is_constrained_map(
     const Surface_mesh &mesh,
-    const vector<vector<int>> &constrained_edges,
+    const vv_int &constrained_edges,
     const vector<Vertex_index> &v2v)
 {
     auto ecs = make_edge_set(mesh, constrained_edges, v2v);
@@ -242,7 +248,7 @@ CGAL::Boolean_property_map<std::set<Edge_index>> make_edge_is_constrained_map(
 }
 
 std::set<Vertex_index> make_vertex_is_constrained_set(
-    const vector<int> &constrained_vertices,
+    const v_int &constrained_vertices,
     const vector<Vertex_index> &v2v)
 {
     std::set<Vertex_index> indices;
@@ -252,7 +258,7 @@ std::set<Vertex_index> make_vertex_is_constrained_set(
 }
 
 CGAL::Boolean_property_map<std::set<Vertex_index>> make_vertex_is_constrained_map(
-    const vector<int> &constrained_vertices,
+    const v_int &constrained_vertices,
     const vector<Vertex_index> &v2v)
 {
     auto vcs = make_vertex_is_constrained_set(constrained_vertices, v2v);
@@ -281,8 +287,8 @@ CGAL::Boolean_property_map<std::set<Vertex_index>> make_vertex_is_constrained_ma
 // };
 
 // cortech::SurfaceMesh pmp_repair_mesh(
-//     vector<vector<float>> vertices,
-//     vector<vector<int>> faces)
+//     vv_double vertices,
+//     vv_int faces)
 // {
 //     // int n_vertices = vertices.size();
 
@@ -308,13 +314,13 @@ CGAL::Boolean_property_map<std::set<Vertex_index>> make_vertex_is_constrained_ma
 //     // PMP::orient_polygon_soup(points, polygons);
 //     // PMP::polygon_soup_to_polygon_mesh(points, polygons, mesh);
 
-//     vector<vector<float>> outpoints;
+//     vv_double outpoints;
 //     for (int i = 0; i < points.size(); ++i)
 //     {
 //         outpoints[i] = {points[i][0], points[i][1], points[i][2]};
 //     }
 
-//     vector<vector<int>> outpolygons;
+//     vv_int outpolygons;
 //     for (int i = 0; i < polygons.size(); ++i)
 //     {
 //         outpolygons[i] = {polygons[i][0], polygons[i][1], polygons[i][2]};
@@ -324,36 +330,19 @@ CGAL::Boolean_property_map<std::set<Vertex_index>> make_vertex_is_constrained_ma
 // }
 
 // cortech::SurfaceMesh pmp_snap_borders(
-//     vector<vector<float>> vertices,
-//     vector<vector<int>> faces)
+//     vv_double vertices,
+//     vv_int faces)
 // {
 //     Surface_mesh mesh = cortech::build(vertices, faces);
 //     PMP::experimental::snap_borders(mesh);
 //     return = cortech::extract_vertices_and_faces(mesh);
 // }
 
-// cortech::SurfaceMesh pmp_autorefine_triangle_soup(
-//     vector<vector<float>> vertices,
-//     vector<vector<int>> faces,
-//     bool apply_iterative_snap_rounding = true,
-//     unsigned int n_iter = 5)
-// {
-//     auto points = cortech::vertices_to_point3(vertices);
-//     PMP::autorefine_triangle_soup(
-//         points,
-//         faces,
-//         CGAL::parameters::concurrency_tag(CGAL::Parallel_if_available_tag())
-//             .apply_iterative_snap_rounding(apply_iterative_snap_rounding)
-//             .number_of_iterations(n_iter));
-//     auto vo = cortech::point3_to_vertices(points);
-//     return {vo, faces};
-// }
-
 cortech::SurfaceMesh pmp_clip(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<float> plane_origin,
-    vector<float> plane_direction)
+    vv_double vertices,
+    vv_int faces,
+    v_double plane_origin,
+    v_double plane_direction)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
@@ -368,10 +357,10 @@ cortech::SurfaceMesh pmp_clip(
     return cortech::extract_vertices_and_faces(mesh);
 }
 
-std::pair<vector<int>, vector<int>> pmp_connected_components(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<vector<int>> constrained_edges = {})
+std::pair<v_int, v_int> pmp_connected_components(
+    vv_double vertices,
+    vv_int faces,
+    vv_int constrained_edges = {})
 {
     // Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
     auto p = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
@@ -415,8 +404,8 @@ std::pair<vector<int>, vector<int>> pmp_connected_components(
         fccmap,
         CGAL::parameters::edge_is_constrained_map(ecm));
 
-    vector<int> cc(mesh.number_of_faces());
-    vector<int> cc_size(num);
+    v_int cc(mesh.number_of_faces());
+    v_int cc_size(num);
     for (Face_index f : mesh.faces())
     {
         cc[f] = fccmap[f];
@@ -425,20 +414,159 @@ std::pair<vector<int>, vector<int>> pmp_connected_components(
     return {cc, cc_size};
 }
 
+struct Autorefinement_visitor : public PMP::Autorefinement::Default_visitor
+{
+    std::vector<std::size_t>* src_face;  // output triangle -> input triangle
+    std::vector<std::size_t>* del_face;  // input triangles that produced no output
+
+    void number_of_output_triangles(std::size_t n) {
+        src_face->resize(n);
+    }
+    void verbatim_triangle_copy(std::size_t tgt, std::size_t src) {
+        (*src_face)[tgt] = src;
+    }
+    void new_subtriangle(std::size_t tgt, std::size_t src) {
+        (*src_face)[tgt] = src;
+    }
+    void delete_triangle(std::size_t src) {
+        del_face->push_back(src);
+    }
+};
+
+std::pair<
+    cortech::SurfaceMesh,
+    std::pair<std::vector<std::size_t>,std::vector<std::size_t>>
+> pmp_autorefine_triangle_soup(
+    vv_double vertices,
+    vv_int faces,
+    bool apply_iterative_snap_rounding = true,
+    unsigned int n_iter = 5)
+{
+    auto points = cortech::vertices_to_point3(vertices);
+    std::vector<std::size_t> src_face, del_face;
+    Autorefinement_visitor vis;
+    vis.src_face = &src_face;
+    vis.del_face = &del_face;
+    PMP::autorefine_triangle_soup(
+        points,
+        faces,
+        CGAL::parameters::concurrency_tag(CGAL::Parallel_if_available_tag())
+            .apply_iterative_snap_rounding(apply_iterative_snap_rounding)
+            .number_of_iterations(n_iter)
+            .visitor(vis));
+
+    auto vo = cortech::point3_to_vertices(points);
+    return {{vo, faces}, {src_face, del_face}};
+}
+
+std::pair<
+    std::pair<cortech::SurfaceMeshWithFaceidAndPMaps, cortech::SurfaceMeshWithFaceidAndPMaps>,
+    std::pair<vv_int, vv_int>
+> pmp_corefine_triangle_soup(
+    const vv_double v0,
+    const vv_int f0,
+    const vv_double v1,
+    const vv_int f1,
+    const v_int patch_id0,
+    const v_int patch_id1,
+    bool apply_iterative_snap_rounding = true,
+    unsigned int n_iter = 5)
+{
+    std::vector<K::Point_3> points;
+    std::vector<std::array<std::size_t, 3>> triangles;
+    std::map<K::Point_3, int> orig_vid0, orig_vid1;   // coordinates -> original vertex id
+
+    for (int i = 0; i < (int)v0.size(); ++i) {
+        points.emplace_back(v0[i][0], v0[i][1], v0[i][2]);
+        orig_vid0.emplace(points.back(), i);
+    }
+    for (int i = 0; i < (int)v1.size(); ++i) {
+        points.emplace_back(v1[i][0], v1[i][1], v1[i][2]);
+        orig_vid1.emplace(points.back(), i);
+    }
+    const std::size_t offset = v0.size();
+    const std::size_t n_faces_0  = f0.size();
+    for (auto& f : f0)
+        triangles.push_back({(size_t)f[0], (size_t)f[1], (size_t)f[2]});
+    for (auto& f : f1)
+        triangles.push_back({f[0] + offset, f[1] + offset, f[2] + offset});
+
+    vector<std::size_t> src_face, del_face;
+    Autorefinement_visitor vis;
+    vis.src_face = &src_face;
+    vis.del_face = &del_face;
+
+    bool success = PMP::autorefine_triangle_soup(
+        points,
+        triangles,
+        CGAL::parameters::concurrency_tag(CGAL::Parallel_if_available_tag())
+            .apply_iterative_snap_rounding(apply_iterative_snap_rounding)
+            .number_of_iterations(n_iter)
+            .visitor(vis));
+    if (!success)
+        throw std::runtime_error("Autorefine snap rounding did not converge (failed to remove self intersections)");
+    // if (!del_face.size() == 0)
+    //     throw std::runtime_error("Degenerate faces were removed from input");
+    src_face.resize(triangles.size());
+
+
+    // Intersection edges: edges with triangles from both meshes
+    std::map<std::pair<std::size_t, std::size_t>, int> edge_origin; // bit 1 = mesh0, bit 2 = mesh1
+    for (size_t t = 0; t < triangles.size(); ++t) {
+        int bit = src_face[t] < n_faces_0 ? 1 : 2;
+        for (int k = 0; k < 3; ++k) {
+            std::size_t a = triangles[t][k];
+            std::size_t b = triangles[t][(k + 1) % 3];
+            edge_origin[{std::min(a, b), std::max(a, b)}] |= bit;
+        }
+    }
+
+    // plit back into two meshes with local reindexing
+    using SplitResult = std::pair<cortech::SurfaceMeshWithFaceidAndPMaps,vv_int>;
+    auto split = [&](bool first,
+        const std::map<K::Point_3,
+        int>& orig_vid,
+        const v_int& patch_ids,
+        size_t face_offset) -> SplitResult
+    {
+        v_int g2l(points.size(), -1);
+        vv_double V;
+        vv_int F, E;
+        v_int vid, fid, pid;
+
+        auto local = [&](size_t g) {
+            if (g2l[g] < 0) {
+            g2l[g] = (int)V.size();
+            const K::Point_3& p = points[g];
+            V.push_back({(double)p.x(), (double)p.y(), (double)p.z()});
+            auto it = orig_vid.find(p);
+            vid.push_back(it != orig_vid.end() ? it->second : -1);  // -1 = new vertex
+            }
+            return g2l[g];
+        };
+
+        for (size_t t = 0; t < triangles.size(); ++t) {
+            if ((src_face[t] < n_faces_0) != first) continue;
+            F.push_back({local(triangles[t][0]), local(triangles[t][1]), local(triangles[t][2])});
+            size_t s = src_face[t] - face_offset;
+            fid.push_back((int)s);
+            pid.push_back(patch_ids[s]);
+        }
+        for (auto& [e, mask] : edge_origin){
+            if (mask == 3 && g2l[e.first] >= 0 && g2l[e.second] >= 0)
+            E.push_back({g2l[e.first], g2l[e.second]});
+        }
+        return {cortech::SurfaceMeshWithFaceidAndPMaps{V, F, pid, vid, fid}, E};
+    };
+    auto [outm0pm, edges0] = split(true, orig_vid0, patch_id0, 0);
+    auto [outm1pm, edges1] = split(false, orig_vid1, patch_id1, n_faces_0);
+    return {{outm0pm, outm1pm}, {edges0, edges1}};
+}
+
 struct Face_patch_visitor : public PMP::Corefinement::Default_visitor<Surface_mesh>
     {
-    // The visitor is copied internally, so shared state must live behind a pointer.
-    //   std::shared_ptr<int> current_id = std::make_shared<int>(-1);
     int face_id;
     std::map<const Surface_mesh*, Surface_mesh::Property_map<Face_index, int>> p_maps;
-
-    // const Surface_mesh& m1;
-    // const Surface_mesh&* m2;
-    // Surface_mesh::Property_map<Face_index, int> id1;
-    // Surface_mesh::Property_map<Face_index, int> id2;
-    // only needed for Boolean ops
-    //   const Surface_mesh* mout = nullptr;
-    //   Surface_mesh::Property_map<Face_index, int> idout;
 
     Face_patch_visitor(
         Surface_mesh& m0,
@@ -451,19 +579,16 @@ struct Face_patch_visitor : public PMP::Corefinement::Default_visitor<Surface_me
         p_maps[&m1] = p_map_1;
     }
     // Face splitting during corefinement
-    void before_subface_creations(Face_index f_split, Surface_mesh& tm)
-    {
+    void before_subface_creations(Face_index f_split, Surface_mesh& tm){
         face_id = p_maps[&tm][f_split];
     }
 
-    void after_subface_created(Face_index f_new, Surface_mesh& tm)
-    {
+    void after_subface_created(Face_index f_new, Surface_mesh& tm){
         p_maps[&tm][f_new] = face_id;
     }
 
     void after_face_copy(Face_index f_src, Surface_mesh& tm_src,
-                        Face_index f_tgt, Surface_mesh& tm_tgt)
-    {
+                        Face_index f_tgt, Surface_mesh& tm_tgt){
         p_maps[&tm_tgt][f_tgt] = p_maps[&tm_src][f_src];
     }
     // Face copies into an output mesh (Boolean operations only)
@@ -476,14 +601,14 @@ struct Face_patch_visitor : public PMP::Corefinement::Default_visitor<Surface_me
 
 std::pair<
     std::pair<cortech::SurfaceMeshWithFaceidAndPMaps, cortech::SurfaceMeshWithFaceidAndPMaps>,
-    std::pair<vector<vector<int>>, vector<vector<int>>>
+    std::pair<vv_int, vv_int>
 > pmp_corefine(
-    vector<vector<float>> v0,
-    vector<vector<int>> f0,
-    vector<vector<float>> v1,
-    vector<vector<int>> f1,
-    vector<int> face_patch_id0,
-    vector<int> face_patch_id1,
+    vv_double v0,
+    vv_int f0,
+    vv_double v1,
+    vv_int f1,
+    v_int face_patch_id0,
+    v_int face_patch_id1,
     bool return_intersection_edges = false)
 {
     Surface_mesh m0 = cortech::from_polygon_soup(v0, f0);
@@ -511,11 +636,11 @@ std::pair<
         CGAL::parameters::edge_is_constrained_map(ecm1)
     );
 
-    vector<vector<int>> edges0, edges1;
+    vv_int edges0, edges1;
     if (return_intersection_edges){
         int i;
         i = 0;
-        edges0.resize(m0.number_of_edges(), vector<int>(2));
+        edges0.resize(m0.number_of_edges(), v_int(2));
         for (Edge_index e : m0.edges())
         {
             if (ecm0[e])
@@ -524,7 +649,7 @@ std::pair<
         edges0.resize(i);
 
         i = 0;
-        edges1.resize(m1.number_of_edges(), vector<int>(2));
+        edges1.resize(m1.number_of_edges(), v_int(2));
         for (Edge_index e : m1.edges())
         {
             if (ecm1[e])
@@ -552,17 +677,17 @@ std::pair<
     return {out0, out1};
 }
 
-vector<vector<int>> pmp_detect_sharp_edges(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    float angle = 60.0)
+vv_int pmp_detect_sharp_edges(
+    vv_double vertices,
+    vv_int faces,
+    double angle = 60.0)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
     auto ecm = mesh.add_property_map<Edge_index, bool>("e:ecm", false).first;
     PMP::detect_sharp_edges(mesh, angle, ecm);
 
-    vector<vector<int>> feature_edges;
+    vv_int feature_edges;
     int v0,v1;
     for (auto e : mesh.edges())
     {
@@ -577,8 +702,8 @@ vector<vector<int>> pmp_detect_sharp_edges(
 }
 
 cortech::SurfaceMesh pmp_duplicate_non_manifold_edges_in_polygon_soup(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+    vv_double vertices,
+    vv_int faces)
 {
     auto points = cortech::vertices_to_point3(vertices);
     PMP::duplicate_non_manifold_edges_in_polygon_soup(points, faces);
@@ -587,8 +712,8 @@ cortech::SurfaceMesh pmp_duplicate_non_manifold_edges_in_polygon_soup(
 }
 
 cortech::SurfaceMeshWithPMaps pmp_duplicate_non_manifold_vertices(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+    vv_double vertices,
+    vv_int faces)
 {
     // Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces, false);
     Surface_mesh mesh = cortech::force_from_polygon_soup(vertices, faces);
@@ -606,19 +731,19 @@ cortech::SurfaceMeshWithPMaps pmp_duplicate_non_manifold_vertices(
     return {out.vertices, out.faces, orig_v_id, orig_f_id};
 }
 
-vector<vector<int>> pmp_extract_boundary_cycles(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+vv_int pmp_extract_boundary_cycles(
+    vv_double vertices,
+    vv_int faces)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
     vector<Halfedge_index> boundary_cycles;
     CGAL::extract_boundary_cycles(mesh, std::back_inserter(boundary_cycles));
 
     // cycle is a vector of halfedges forming one boundary loop
-    vector<vector<int>> boundary_cycles_indices;
+    vv_int boundary_cycles_indices;
     // for (auto cycle : boundary_cycles)
     // {
-    //     // vector<int> boundary_cycles_index(cycle.size());
+    //     // v_int boundary_cycles_index(cycle.size());
     //     // for (Halfedge_index h : cycle)
     //     // {
     //     //     //     Vertex_index v0 = mesh.source(h);
@@ -629,7 +754,7 @@ vector<vector<int>> pmp_extract_boundary_cycles(
     return boundary_cycles_indices;
 }
 
-// vector<vector<int>> faces(n_faces, vector<int>(3));
+// vv_int faces(n_faces, v_int(3));
 
 // // for each face index, iterate over its halfedges and return all `target` vertices
 // int i = 0;
@@ -648,10 +773,10 @@ vector<vector<int>> pmp_extract_boundary_cycles(
 // }
 // return faces;
 
-vector<vector<float>> pmp_fair(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> indices,
+vv_double pmp_fair(
+    vv_double vertices,
+    vv_int faces,
+    v_int indices,
     int continuity = 1)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
@@ -670,9 +795,9 @@ vector<vector<float>> pmp_fair(
 }
 
 cortech::SurfaceMesh pmp_refine(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> faces_to_refine = {},
+    vv_double vertices,
+    vv_int faces,
+    v_int faces_to_refine = {},
     double density = 2.0)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
@@ -705,13 +830,105 @@ cortech::SurfaceMesh pmp_refine(
     return cortech::extract_vertices_and_faces(mesh);
 }
 
-cortech::SurfaceMesh pmp_hole_fill_refine_fair(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+std::pair<v_int, vv_int> pmp_sharp_edges_segmentation(
+    vv_double vertices,
+    vv_int faces,
+    double angle
+){
+    using EIFMap = boost::property_map<Surface_mesh, CGAL::edge_is_feature_t>::type;
+    using PIMap = boost::property_map<Surface_mesh, CGAL::face_patch_id_t<int> >::type;
+
+    Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
+
+    EIFMap edge_is_feature_map = get(CGAL::edge_is_feature, mesh);
+    PIMap patch_id_map = get(CGAL::face_patch_id_t<int>(), mesh);
+
+    std::size_t nb_patches = PMP::sharp_edges_segmentation(
+        mesh, angle, edge_is_feature_map, patch_id_map);
+
+    // get the patch IDs
+    v_int face_id;
+    face_id.reserve(mesh.number_of_faces());
+    for (auto f : mesh.faces())
+        face_id.push_back(patch_id_map[f]);
+
+    // get the feature edges
+    vv_int feature_edges;
+    for (auto e : mesh.edges()){
+        if (edge_is_feature_map[e])
+            feature_edges.push_back(
+                {(int)mesh.vertex(e,0), (int)mesh.vertex(e,1)}
+            );
+    }
+
+        // int i;
+        // i = 0;
+        // edges0.resize(m0.number_of_edges(), v_int(2));
+        // for (Edge_index e : m0.edges())
+        // {
+        //     if (ecm0[e])
+        //         edges0[i++] = {(int)m0.vertex(e, 0), (int)m0.vertex(e, 1)};
+        // }
+        // edges0.resize(i);
+
+    return {face_id, feature_edges};
+}
+
+cortech::SurfaceMesh pmp_triangulate_hole(
+    vv_double vertices,
+    vv_int faces)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
-    unsigned int nb_holes = 0;
+    // collect one halfedge per boundary cycle
+    vector<Halfedge_index> border_cycles;
+    CGAL::extract_boundary_cycles(mesh, std::back_inserter(border_cycles));
+
+    for (Halfedge_index h : border_cycles)
+    {
+        vector<Face_index> patch_facets;
+        vector<Vertex_index> patch_vertices;
+        PMP::triangulate_hole(
+            mesh,
+            h,
+            CGAL::parameters::face_output_iterator(std::back_inserter(patch_facets))
+            .vertex_output_iterator(std::back_inserter(patch_vertices))
+        );
+    }
+    return cortech::extract_vertices_and_faces(mesh);
+}
+
+cortech::SurfaceMesh pmp_triangulate_and_refine_hole(
+    vv_double vertices,
+    vv_int faces)
+{
+    Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
+
+    // collect one halfedge per boundary cycle
+    vector<Halfedge_index> border_cycles;
+    CGAL::extract_boundary_cycles(mesh, std::back_inserter(border_cycles));
+
+    for (Halfedge_index h : border_cycles)
+    {
+        vector<Face_index> patch_facets;
+        vector<Vertex_index> patch_vertices;
+        PMP::triangulate_and_refine_hole(
+            mesh,
+            h,
+            CGAL::parameters::face_output_iterator(std::back_inserter(patch_facets))
+            .vertex_output_iterator(std::back_inserter(patch_vertices))
+        );
+    }
+    return cortech::extract_vertices_and_faces(mesh);
+}
+
+cortech::SurfaceMesh pmp_triangulate_refine_and_fair_hole(
+    vv_double vertices,
+    vv_int faces)
+{
+    Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
+
+    // unsigned int nb_holes = 0;
 
     // collect one halfedge per boundary cycle
     vector<Halfedge_index> border_cycles;
@@ -725,29 +942,31 @@ cortech::SurfaceMesh pmp_hole_fill_refine_fair(
 
         vector<Face_index> patch_facets;
         vector<Vertex_index> patch_vertices;
-        bool success = std::get<0>(PMP::triangulate_refine_and_fair_hole(
+        PMP::triangulate_refine_and_fair_hole(
             mesh,
             h,
-            CGAL::parameters::face_output_iterator(std::back_inserter(patch_facets)).vertex_output_iterator(std::back_inserter(patch_vertices))));
-
-        std::string status = (success) ? "success" : "failed";
-        std::cout << "Hole " << nb_holes << std::endl;
-        std::cout << "  n faces    : " << patch_facets.size() << std::endl;
-        std::cout << "  n vertices : " << patch_vertices.size() << std::endl;
-        std::cout << "  status     : " << status << std::endl;
-        ++nb_holes;
+            CGAL::parameters::face_output_iterator(std::back_inserter(patch_facets))
+            .vertex_output_iterator(std::back_inserter(patch_vertices))
+        );
+        // std::string status = (success) ? "success" : "failed";
+        // std::cout << "Hole " << nb_holes << std::endl;
+        // std::cout << "  n faces    : " << patch_facets.size() << std::endl;
+        // std::cout << "  n vertices : " << patch_vertices.size() << std::endl;
+        // std::cout << "  status     : " << status << std::endl;
+        // ++nb_holes;
     }
-
-    std::cout << std::endl;
-    std::cout << nb_holes << " holes have been filled" << std::endl;
+    // std::cout << std::endl;
+    // std::cout << nb_holes << " holes have been filled" << std::endl;
     return cortech::extract_vertices_and_faces(mesh);
 }
 
-vector<vector<int>> pmp_intersecting_meshes(
-    vector<vector<float>> vertices0,
-    vector<vector<int>> faces0,
-    vector<vector<float>> vertices1,
-    vector<vector<int>> faces1)
+
+
+vv_int pmp_intersecting_meshes(
+    vv_double vertices0,
+    vv_int faces0,
+    vv_double vertices1,
+    vv_int faces1)
 {
     // auto points0 = cortech::vertices_to_point3(vertices0);
     // auto points1 = cortech::vertices_to_point3(vertices1);
@@ -765,7 +984,7 @@ vector<vector<int>> pmp_intersecting_meshes(
     // PMP::self_intersections<CGAL::Parallel_if_available_tag>(mesh.faces(), mesh, std::back_inserter(intersecting_tris));
 
     int n_intersections = intersecting_tris.size();
-    vector<vector<int>> intersecting_faces(n_intersections, vector<int>(2));
+    vv_int intersecting_faces(n_intersections, v_int(2));
     for (int i = 0; i < n_intersections; i++)
     {
         intersecting_faces[i][0] = (int)intersecting_tris[i].first;
@@ -775,9 +994,9 @@ vector<vector<int>> pmp_intersecting_meshes(
     return intersecting_faces;
 }
 
-vector<vector<float>> pmp_interpolated_corrected_curvatures(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+vv_double pmp_interpolated_corrected_curvatures(
+    vv_double vertices,
+    vv_int faces)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
@@ -804,29 +1023,29 @@ vector<vector<float>> pmp_interpolated_corrected_curvatures(
                                            //                 .ball_radius(0.5)
     );
 
-    vector<float> zero_vector = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-    vector<vector<float>> curv(mesh.number_of_vertices(), zero_vector);
+    v_double zero_vector = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    vv_double curv(mesh.number_of_vertices(), zero_vector);
     int i = 0;
     for (auto v : mesh.vertices())
     {
         auto PC = get(principal_curv_and_dir_map, v);
         auto &c = curv[i];
-        c[0] = (float)PC.max_curvature;          // k1
-        c[1] = (float)PC.min_curvature;          // k2
-        c[2] = (float)get(mean_curv_map, v);     // H
-        c[3] = (float)get(gaussian_curv_map, v); // K
-        c[4] = (float)PC.max_direction[0];
-        c[5] = (float)PC.max_direction[1];
-        c[6] = (float)PC.max_direction[2];
-        c[7] = (float)PC.min_direction[0];
-        c[8] = (float)PC.min_direction[1];
-        c[9] = (float)PC.min_direction[2];
+        c[0] = (double)PC.max_curvature;          // k1
+        c[1] = (double)PC.min_curvature;          // k2
+        c[2] = (double)get(mean_curv_map, v);     // H
+        c[3] = (double)get(gaussian_curv_map, v); // K
+        c[4] = (double)PC.max_direction[0];
+        c[5] = (double)PC.max_direction[1];
+        c[6] = (double)PC.max_direction[2];
+        c[7] = (double)PC.min_direction[0];
+        c[8] = (double)PC.min_direction[1];
+        c[9] = (double)PC.min_direction[2];
         i++;
     }
     return curv;
 }
 
-bool pmp_is_polygon_soup_a_polygon_mesh(vector<vector<int>> faces)
+bool pmp_is_polygon_soup_a_polygon_mesh(vv_int faces)
 {
     return CGAL::Polygon_mesh_processing::is_polygon_soup_a_polygon_mesh(faces);
 }
@@ -848,8 +1067,8 @@ struct Allow_no_surface_crossing
 };
 
 cortech::SurfaceMeshWithFaceidAndPMaps pmp_adaptive_remeshing(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
+    vv_double vertices,
+    vv_int faces,
     double error_tol,
     double edge_length_min,
     double edge_length_max,
@@ -861,10 +1080,10 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_adaptive_remeshing(
     bool do_flip = true,
     int number_of_relaxation_steps = 1,
     bool disallow_surface_crossing = false,
-    vector<int> face_id = {},
-    vector<int> face_is_selected = {},
-    vector<int> vertex_is_constrained = {},
-    vector<vector<int>> edge_is_constrained = {})
+    v_int face_id = {},
+    v_int face_is_selected = {},
+    v_int vertex_is_constrained = {},
+    vv_int edge_is_constrained = {})
 {
     auto [mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
 
@@ -936,9 +1155,9 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_adaptive_remeshing(
 
 
 cortech::SurfaceMeshWithFaceidAndPMaps pmp_custom_remeshing(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<float> sizing,
+    vv_double vertices,
+    vv_int faces,
+    v_double sizing,
     int n_iterations = 1,
     bool protect_constraints = false,
     bool collapse_constraints = true,
@@ -947,10 +1166,10 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_custom_remeshing(
     bool do_flip = true,
     int number_of_relaxation_steps = 1,
     bool disallow_surface_crossing = false,
-    vector<int> face_id = {},
-    vector<int> face_is_selected = {},
-    vector<int> vertex_is_constrained = {},
-    vector<vector<int>> edge_is_constrained = {})
+    v_int face_id = {},
+    v_int face_is_selected = {},
+    v_int vertex_is_constrained = {},
+    vv_int edge_is_constrained = {})
 {
     auto [mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
     // auto [sizing_mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
@@ -1016,8 +1235,8 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_custom_remeshing(
 }
 
 cortech::SurfaceMeshWithFaceidAndPMaps pmp_isotropic_remeshing(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
+    vv_double vertices,
+    vv_int faces,
     double target_edge_length,
     int n_iterations = 1,
     bool protect_constraints = false,
@@ -1027,10 +1246,10 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_isotropic_remeshing(
     bool do_flip = true,
     int number_of_relaxation_steps = 1,
     bool disallow_surface_crossing = false,
-    vector<int> face_id = {},
-    vector<int> face_is_selected = {},
-    vector<int> vertex_is_constrained = {},
-    vector<vector<int>> edge_is_constrained = {})
+    v_int face_id = {},
+    v_int face_is_selected = {},
+    v_int vertex_is_constrained = {},
+    vv_int edge_is_constrained = {})
 {
     auto [mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
 
@@ -1092,16 +1311,17 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_isotropic_remeshing(
 }
 
 
-vector<int> pmp_non_manifold_vertices(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+v_int pmp_non_manifold_vertices(
+    vv_double vertices,
+    vv_int faces)
 {
     Surface_mesh mesh = cortech::force_from_polygon_soup(vertices, faces);
+    // Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces, false);
 
     vector<Halfedge_index> out;
     PMP::non_manifold_vertices(mesh, std::back_inserter(out));
 
-    vector<int> non_manifold_vertices;
+    v_int non_manifold_vertices;
     non_manifold_vertices.reserve(out.size());
     for (Halfedge_index h : out)
         non_manifold_vertices.push_back(static_cast<int>(mesh.target(h).idx()));
@@ -1113,28 +1333,28 @@ vector<int> pmp_non_manifold_vertices(
 }
 
 cortech::SurfaceMesh pmp_merge_duplicate_points_in_polygon_soup(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+    vv_double vertices,
+    vv_int faces)
 {
     vector<K::Point_3> points = cortech::vertices_to_point3(vertices);
     PMP::merge_duplicate_points_in_polygon_soup(points, faces);
-    vector<vector<float>> vertices_out = cortech::point3_to_vertices(points);
+    vv_double vertices_out = cortech::point3_to_vertices(points);
     return {vertices_out, faces};
 }
 
 cortech::SurfaceMesh pmp_merge_duplicate_polygons_in_polygon_soup(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+    vv_double vertices,
+    vv_int faces)
 {
     vector<K::Point_3> points = cortech::vertices_to_point3(vertices);
     PMP::merge_duplicate_polygons_in_polygon_soup(points, faces);
-    vector<vector<float>> vertices_out = cortech::point3_to_vertices(points);
+    vv_double vertices_out = cortech::point3_to_vertices(points);
     return {vertices_out, faces};
 }
 
 cortech::SurfaceMesh pmp_orient(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
+    vv_double vertices,
+    vv_int faces,
     bool outward_orientation = true)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
@@ -1144,8 +1364,8 @@ cortech::SurfaceMesh pmp_orient(
 }
 
 std::pair<bool, cortech::SurfaceMesh> pmp_orient_polygon_soup(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+    vv_double vertices,
+    vv_int faces)
 {
     // Consistently orient edges in polygon soup
     auto points = cortech::vertices_to_point3(vertices);
@@ -1155,14 +1375,14 @@ std::pair<bool, cortech::SurfaceMesh> pmp_orient_polygon_soup(
     //  some points were duplicated thus producing a combinatorically manifold
     // but self-intersecting mesh
     bool status = PMP::orient_polygon_soup(points, faces);
-    vector<vector<float>> vertices_out = cortech::point3_to_vertices(points);
+    vv_double vertices_out = cortech::point3_to_vertices(points);
     return {status, {vertices_out, faces}};
 }
 
 vector<bool> pmp_points_inside(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<vector<float>> points,
+    vv_double vertices,
+    vv_int faces,
+    vv_double points,
     bool on_boundary_is_inside = true)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
@@ -1194,13 +1414,13 @@ vector<bool> pmp_points_inside(
 }
 
 cortech::SurfaceMeshWithPMaps pmp_remove_almost_degenerate_faces(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> face_is_selected = {},
+    vv_double vertices,
+    vv_int faces,
+    v_int face_is_selected = {},
     double cap_threshold = -0.9396926207859083, // cos(160 degrees)
     double needle_threshold = 4.0, // longest/shortest edge
-    vector<int> vertex_is_constrained = {},
-    vector<vector<int>> edge_is_constrained = {})
+    v_int vertex_is_constrained = {},
+    vv_int edge_is_constrained = {})
 {
     auto [mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
     add_property_map_face_id(mesh);
@@ -1232,9 +1452,9 @@ cortech::SurfaceMeshWithPMaps pmp_remove_almost_degenerate_faces(
 
 
 cortech::SurfaceMeshWithPMaps pmp_remove_self_intersections(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> face_is_selected = {})
+    vv_double vertices,
+    vv_int faces,
+    v_int face_is_selected = {})
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
     add_property_map_face_id(mesh);
@@ -1256,9 +1476,9 @@ cortech::SurfaceMeshWithPMaps pmp_remove_self_intersections(
     return {out_mesh.vertices, out_mesh.faces, v_orig_id, f_orig_id};
 }
 
-vector<vector<int>> pmp_self_intersections(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+vv_int pmp_self_intersections(
+    vv_double vertices,
+    vv_int faces)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
@@ -1267,7 +1487,7 @@ vector<vector<int>> pmp_self_intersections(
         mesh, std::back_inserter(intersecting_tris));
 
     int n_intersections = intersecting_tris.size();
-    vector<vector<int>> intersecting_faces(n_intersections, vector<int>(2));
+    vv_int intersecting_faces(n_intersections, v_int(2));
     for (int i = 0; i < n_intersections; i++)
     {
         intersecting_faces[i][0] = (int)intersecting_tris[i].first;
@@ -1279,10 +1499,10 @@ vector<vector<int>> pmp_self_intersections(
 
 
 cortech::SurfaceMeshWithFaceidAndPMaps pmp_collapse_halfedges(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<vector<int>> edges,
-    vector<int> face_id = {})
+    vv_double vertices,
+    vv_int faces,
+    vv_int edges,
+    v_int face_id = {})
 {
     auto [mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
 
@@ -1307,13 +1527,13 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_collapse_halfedges(
 
 
 cortech::SurfaceMeshWithFaceidAndPMaps pmp_collapse_short_edges(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
+    vv_double vertices,
+    vv_int faces,
     double target_edge_length,
-    vector<int> face_id = {},
-    vector<int> face_is_selected = {},
-    vector<int> vertex_is_constrained = {},
-    vector<vector<int>> edge_is_constrained = {})
+    v_int face_id = {},
+    v_int face_is_selected = {},
+    v_int vertex_is_constrained = {},
+    vv_int edge_is_constrained = {})
 {
     auto [mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
 
@@ -1360,12 +1580,12 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_collapse_short_edges(
 
 
 // cortech::SurfaceMeshWithFaceid pmp_collapse_short_edges(
-//     vector<vector<float>> vertices,
-//     vector<vector<int>> faces,
+//     vv_double vertices,
+//     vv_int faces,
 //     double sizing,
 //     bool collapse_constraint = true,
-//     vector<int> face_id = {},
-//     vector<vector<int>> edge_is_constrained = {})
+//     v_int face_id = {},
+//     vv_int edge_is_constrained = {})
 // {
 //     int i;
 
@@ -1386,16 +1606,16 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_collapse_short_edges(
 //     PMP::collapse_short_edges(sizing, mesh, np);
 
 //     cortech::SurfaceMesh out = cortech::extract_vertices_and_faces(mesh);
-//     vector<int> out_face_id = face_property_map_to_vector(mesh, "f:patch_id");
+//     v_int out_face_id = face_property_map_to_vector(mesh, "f:patch_id");
 
 //     return {out.vertices, out.faces, out_face_id};
 // }
 
 cortech::SurfaceMeshWithFaceidAndPMaps pmp_split_edges(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<vector<int>> edges,
-    vector<int> face_id = {})
+    vv_double vertices,
+    vv_int faces,
+    vv_int edges,
+    v_int face_id = {})
 {
     auto [mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
 
@@ -1419,11 +1639,11 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_split_edges(
 
 
 cortech::SurfaceMeshWithFaceidAndPMaps pmp_flip_edges(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<vector<int>> edges,
+    vv_double vertices,
+    vv_int faces,
+    vv_int edges,
     bool allow_normal_flips = false,
-    vector<int> face_id = {})
+    v_int face_id = {})
 {
     auto [mesh, v2v] = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
 
@@ -1449,11 +1669,11 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_flip_edges(
 
 
 cortech::SurfaceMeshWithFaceidAndPMaps pmp_split_long_edges(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
+    vv_double vertices,
+    vv_int faces,
     double sizing,
-    vector<int> face_id = {},
-    vector<vector<int>> edges = {})
+    v_int face_id = {},
+    vv_int edges = {})
 {
     // Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
     auto p = cortech::from_polygon_soup_with_vertex_map(vertices, faces);
@@ -1474,18 +1694,18 @@ cortech::SurfaceMeshWithFaceidAndPMaps pmp_split_long_edges(
     }
 
     cortech::SurfaceMesh out = cortech::extract_vertices_and_faces(mesh);
-    vector<int> out_face_id = face_property_map_to_vector(mesh, "f:patch_id");
-    vector<int> orig_vid = vertex_property_map_to_vector(mesh, "v:original_id");
-    vector<int> orig_fid = face_property_map_to_vector(mesh, "f:original_id");
+    v_int out_face_id = face_property_map_to_vector(mesh, "f:patch_id");
+    v_int orig_vid = vertex_property_map_to_vector(mesh, "v:original_id");
+    v_int orig_fid = face_property_map_to_vector(mesh, "f:original_id");
 
     return {out.vertices, out.faces, out_face_id, orig_vid, orig_fid};
 }
 
 bool pmp_do_intersect(
-    vector<vector<float>> vertices0,
-    vector<vector<int>> faces0,
-    vector<vector<float>> vertices1,
-    vector<vector<int>> faces1)
+    vv_double vertices0,
+    vv_int faces0,
+    vv_double vertices1,
+    vv_int faces1)
 {
     auto points0 = cortech::vertices_to_point3(vertices0);
     auto points1 = cortech::vertices_to_point3(vertices1);
@@ -1499,16 +1719,17 @@ bool pmp_do_intersect(
     return PMP::do_intersect(mesh0, mesh1);
 }
 
-bool pmp_does_triangle_soup_self_intersect(vector<vector<float>> vertices, vector<vector<unsigned int>> faces)
+bool pmp_does_triangle_soup_self_intersect(
+    vv_double vertices, vector<vector<unsigned int>> faces)
 {
     auto points = cortech::vertices_to_point3(vertices);
     return PMP::does_triangle_soup_self_intersect(points, faces);
 }
 
-vector<vector<float>> pmp_smooth_angle_and_area(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> constrained_vertices,
+vv_double pmp_smooth_angle_and_area(
+    vv_double vertices,
+    vv_int faces,
+    v_int constrained_vertices,
     unsigned int nb_iterations = 1,
     bool use_angle_smoothing = true,
     bool use_area_smoothing = true,
@@ -1536,10 +1757,10 @@ vector<vector<float>> pmp_smooth_angle_and_area(
     return vertices_out;
 }
 
-vector<vector<float>> pmp_smooth_shape(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> constrained_vertices,
+vv_double pmp_smooth_shape(
+    vv_double vertices,
+    vv_int faces,
+    v_int constrained_vertices,
     double time,
     unsigned int nb_iterations = 1)
 {
@@ -1563,9 +1784,9 @@ vector<vector<float>> pmp_smooth_shape(
     return vertices_out;
 }
 
-vector<vector<float>> pmp_smooth_shape_by_curvature_threshold(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
+vv_double pmp_smooth_shape_by_curvature_threshold(
+    vv_double vertices,
+    vv_int faces,
     double time,
     unsigned int nb_iterations = 1,
     double curv_threshold = 0.0,
@@ -1596,7 +1817,7 @@ vector<vector<float>> pmp_smooth_shape_by_curvature_threshold(
         std::set<Vertex_index> indices;
         for (auto v : mesh.vertices())
         {
-            float H = (float)get(mean_curv_map, v);
+            double H = (double)get(mean_curv_map, v);
             if ((apply_above_curv_threshold && (H < curv_threshold)) || (!apply_above_curv_threshold && (H > curv_threshold)))
             {
                 indices.insert(v);
@@ -1630,10 +1851,10 @@ vector<vector<float>> pmp_smooth_shape_by_curvature_threshold(
 }
 
 cortech::SurfaceMesh pmp_split_with_plane(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<float> plane_origin,
-    vector<float> plane_direction)
+    vv_double vertices,
+    vv_int faces,
+    v_double plane_origin,
+    v_double plane_direction)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
@@ -1647,10 +1868,10 @@ cortech::SurfaceMesh pmp_split_with_plane(
 }
 
 std::pair<cortech::SurfaceMesh, cortech::SurfaceMesh> pmp_split_with_surface(
-    vector<vector<float>> mesh_v,
-    vector<vector<int>> mesh_f,
-    vector<vector<float>> splitter_v,
-    vector<vector<int>> splitter_f)
+    vv_double mesh_v,
+    vv_int mesh_f,
+    vv_double splitter_v,
+    vv_int splitter_f)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(mesh_v, mesh_f);
     Surface_mesh splitter = cortech::from_polygon_soup(splitter_v, splitter_f);
@@ -1662,8 +1883,8 @@ std::pair<cortech::SurfaceMesh, cortech::SurfaceMesh> pmp_split_with_surface(
 }
 
 cortech::SurfaceMeshWithPMaps pmp_stitch_borders(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces)
+    vv_double vertices,
+    vv_int faces)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
@@ -1692,12 +1913,12 @@ cortech::SurfaceMeshWithPMaps pmp_stitch_borders(
     mesh.collect_garbage();
     auto out = cortech::extract_vertices_and_faces(mesh);
 
-    vector<int> original_vertex_index(mesh.number_of_vertices());
+    v_int original_vertex_index(mesh.number_of_vertices());
     i = 0;
     for (auto v : mesh.vertices())
         original_vertex_index[i++] = orig_v_id[v];
 
-    vector<int> original_face_index(mesh.number_of_faces());
+    v_int original_face_index(mesh.number_of_faces());
     i = 0;
     for (auto f : mesh.faces())
         original_face_index[i++] = orig_f_id[f];
@@ -1707,10 +1928,10 @@ cortech::SurfaceMeshWithPMaps pmp_stitch_borders(
     return {out.vertices, out.faces, original_vertex_index, original_face_index};
 }
 
-vector<vector<float>> pmp_tangential_relaxation(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
-    vector<int> constrained_vertices,
+vv_double pmp_tangential_relaxation(
+    vv_double vertices,
+    vv_int faces,
+    v_int constrained_vertices,
     unsigned int nb_iterations = 1)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
@@ -1732,8 +1953,8 @@ vector<vector<float>> pmp_tangential_relaxation(
     return vertices_out;
 }
 
-vector<vector<int>> pmp_triangle_soup_self_intersections(
-    vector<vector<float>> vertices, vector<vector<int>> faces)
+vv_int pmp_triangle_soup_self_intersections(
+    vv_double vertices, vv_int faces)
 {
     auto points = cortech::vertices_to_point3(vertices);
     PMP::merge_duplicate_points_in_polygon_soup(points, faces);
@@ -1744,7 +1965,7 @@ vector<vector<int>> pmp_triangle_soup_self_intersections(
     );
 
     int n_intersections = intersecting_tris.size();
-    vector<vector<int>> intersecting_faces(n_intersections, vector<int>(2));
+    vv_int intersecting_faces(n_intersections, v_int(2));
     for (int i = 0; i < n_intersections; i++)
         intersecting_faces[i] = {
             (int)intersecting_tris[i].first,(int)intersecting_tris[i].second
@@ -1753,8 +1974,8 @@ vector<vector<int>> pmp_triangle_soup_self_intersections(
     return intersecting_faces;
 }
 
-// std::pair<vector<int>,vector<int>> pmp_volume_connected_components(
-//     vector<vector<int>> faces,
+// std::pair<v_int,v_int> pmp_volume_connected_components(
+//     vv_int faces,
 //     bool do_orientation_tests = false,
 //     bool do_self_intersection_tests = false)
 // {
@@ -1788,8 +2009,8 @@ vector<vector<int>> pmp_triangle_soup_self_intersections(
 //     }
 //     std::cout << "Elapsed time (connected components): " << timer.time() << std::endl;
 
-//     vector<int> cc(mesh.number_of_faces());
-//     vector<int> cc_size(num);
+//     v_int cc(mesh.number_of_faces());
+//     v_int cc_size(num);
 //     for (Face_index f : mesh.faces())
 //     {
 //         cc[f] = (int)fccmap[f];

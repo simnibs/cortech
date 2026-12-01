@@ -15,11 +15,17 @@ using Face_index = Surface_mesh::Face_index;
 using Halfedge_index = Surface_mesh::Halfedge_index;
 using Vertex_index = Surface_mesh::Vertex_index;
 
+using v_int = vector<int>;
+using v_double = vector<double>;
+
+using vv_int = vector<v_int>;
+using vv_double = vector<v_double>;
+
 namespace PMP = CGAL::Polygon_mesh_processing;
 
-vector<float> ss_signed_distance_function(
-    vector<vector<float>> vertices,
-    vector<vector<int>> faces,
+v_double ss_signed_distance_function(
+    vv_double vertices,
+    vv_int faces,
     double cone_angle = 2.0 / 3.0 * CGAL_PI,
     std::size_t number_of_rays = 25)
 {
@@ -39,7 +45,7 @@ vector<float> ss_signed_distance_function(
         sdf_property_map[f] = sdf_property_map[f] * sdf_range + sdf_min;
     }
     // interpolate to vertices
-    vector<float> v_sdf_raw;
+    v_double v_sdf_raw;
     v_sdf_raw.reserve(mesh.number_of_vertices());
     double sum, wsum;
     for (Vertex_index v : mesh.vertices()){
@@ -47,13 +53,14 @@ vector<float> ss_signed_distance_function(
         wsum = 0.0;
         for (Face_index f : CGAL::faces_around_target(mesh.halfedge(v), mesh))
         {
-            if (f == Surface_mesh::null_face()) continue; // only matters on open meshes
+            if (f == Surface_mesh::null_face())
+                continue; // only matters on open meshes
             // face angle instead ?
             const double w = PMP::face_area(f, mesh);
             sum  += w * sdf_property_map[f];
             wsum += w;
         }
-        v_sdf_raw.push_back(static_cast<float>((wsum > 0.0) ? sum / wsum : 0.0));
+        v_sdf_raw.push_back(static_cast<double>((wsum > 0.0) ? sum / wsum : 0.0));
     }
     return v_sdf_raw;
 }

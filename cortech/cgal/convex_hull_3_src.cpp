@@ -11,7 +11,7 @@ using K = CGAL::Exact_predicates_inexact_constructions_kernel;
 using Surface_mesh = CGAL::Surface_mesh<K::Point_3>;
 
 cortech::SurfaceMesh convex_hull_3(
-    vector<vector<float>> vertices)
+    vector<vector<double>> vertices)
 {
     vector<K::Point_3> points = cortech::vertices_to_point3(vertices);
 

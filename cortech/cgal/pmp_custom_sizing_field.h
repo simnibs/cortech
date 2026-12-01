@@ -47,7 +47,7 @@ public:
 
   // Constructor
 
-  Precomputed_sizing_field(const std::vector<float> sizing, PolygonMesh& pmesh)
+  Precomputed_sizing_field(const std::vector<double> sizing, PolygonMesh& pmesh)
   : m_pmesh(pmesh)
   , m_vertex_sizing_map(get(Vertex_property_tag(), pmesh))
   , m_vpmap(get(CGAL::vertex_point, pmesh))
