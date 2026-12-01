@@ -3,9 +3,9 @@ import numba.typed
 import numpy as np
 import numpy.typing as npt
 
-from cortech.utils_cpp import gradate_sizing_field, map_values
+from cortech.utils_cpp import limit_gradient, map_values
 
-__all__ = ["gradate_sizing_field", "map_values"]
+__all__ = ["limit_gradient", "map_values"]
 
 
 def atleast_nd_append(arr, n):
@@ -297,10 +297,34 @@ def bfs(
 def _ensure_array_is_index(index, required_size: int, invert: bool = False):
     index = np.asarray(index)
     if index.dtype == bool:
-        assert len(index) == required_size
+        assert len(index) == required_size, f"size of index ({len(index)}) does not match the required size ({required_size})"
         return np.flatnonzero(~index if invert else index)
     else:
         return np.setdiff1d(np.arange(required_size), index) if invert else index
+
+def sizing_from_curvature(
+    k,
+    delta: float,
+    theta: float = 15.0,
+    k_min: float | None = None,
+    k_max: float | None = None,
+):
+    """Estimate sizing field values from curvature values.
+
+    Parameters
+    ----------
+    delta
+        Chordal criterion. Absolute deviation of an edge segment from an arc.
+    theta
+        Angular criterion. Each edge is required to subtend maximally `theta`
+        Gives N = 2*pi/np.deg2rad(theta) line segments around a full circle.
+    k_min, k_max : float | None
+        Curvature will be clipped to [k_min, k_max].
+    """
+    R = 1.0 / np.clip(k, k_min, k_max)
+    chordal_deviation = np.sqrt(8.0 * delta * R)
+    angular_deviation = np.deg2rad(theta) * R
+    return np.minimum(chordal_deviation, angular_deviation)
 
 
 # @numba.njit
