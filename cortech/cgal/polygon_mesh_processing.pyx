@@ -32,11 +32,11 @@ cdef extern from "polygon_mesh_processing_src.cpp" namespace "cortech":
         vector[int] faces_pmap
 
 cdef extern from "polygon_mesh_processing_src.cpp" nogil:
-    pair[SurfaceMesh, pair[vector[unsigned long],vector[unsigned long]]] pmp_autorefine_triangle_soup(
+    pair[SurfaceMesh, pair[vector[size_t],vector[size_t]]] pmp_autorefine_triangle_soup(
         PointVector vertices,
         IndexVector faces,
         cppbool apply_iterative_snap_rounding,
-        unsigned int n_iter
+        size_t n_iter
     ) except +
     pair[
         pair[SurfaceMeshWithFaceidAndPMaps,SurfaceMeshWithFaceidAndPMaps],
@@ -49,7 +49,7 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
         vector[int] patch_id0,
         vector[int] patch_id1,
         cppbool apply_iterative_snap_rounding,
-        unsigned int n_iter
+        size_t n_iter
     ) except +
     SurfaceMesh pmp_clip(
         PointVector vertices,
@@ -85,7 +85,7 @@ cdef extern from "polygon_mesh_processing_src.cpp" nogil:
     ) except +
     cppbool pmp_does_triangle_soup_self_intersect(
         PointVector vertices,
-        vector[vector[unsigned int]] faces
+        vector[vector[size_t]] faces
     ) except +
     IndexVector pmp_extract_boundary_cycles(
         PointVector vertices, IndexVector faces
@@ -443,8 +443,8 @@ def autorefine_triangle_soup(
     cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
     cdef np.ndarray[int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.int32)
     cdef cppbool cpp_snap = apply_iterative_snap_rounding
-    cdef unsigned int cpp_n_iter = <unsigned int>n_iter
-    cdef pair[SurfaceMesh, pair[vector[unsigned long],vector[unsigned long]]] out
+    cdef size_t cpp_n_iter = <size_t>n_iter
+    cdef pair[SurfaceMesh, pair[vector[size_t],vector[size_t]]] out
     out = pmp_autorefine_triangle_soup(cpp_v, cpp_f, cpp_snap, cpp_n_iter)
     mesh = _from_SurfaceMesh(out.first)
     src_face = np.array(out.second.first, int)
@@ -612,7 +612,7 @@ def do_intersect(
 
 def does_triangle_soup_self_intersect(vertices: npt.NDArray, faces: npt.NDArray) -> bool:
     cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
-    cdef np.ndarray[unsigned int, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.uint32)
+    cdef np.ndarray[size_t, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.uint32)
     return pmp_does_triangle_soup_self_intersect(cpp_v, cpp_f)
 
 def duplicate_non_manifold_edges_in_polygon_soup(vertices,faces):

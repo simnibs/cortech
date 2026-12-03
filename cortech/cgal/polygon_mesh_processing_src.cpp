@@ -440,7 +440,7 @@ std::pair<
     vv_double vertices,
     vv_int faces,
     bool apply_iterative_snap_rounding = true,
-    unsigned int n_iter = 5)
+    size_t n_iter = 5)
 {
     auto points = cortech::vertices_to_point3(vertices);
     std::vector<std::size_t> src_face, del_face;
@@ -470,7 +470,7 @@ std::pair<
     const v_int patch_id0,
     const v_int patch_id1,
     bool apply_iterative_snap_rounding = true,
-    unsigned int n_iter = 5)
+    size_t n_iter = 5)
 {
     std::vector<K::Point_3> points;
     std::vector<std::array<std::size_t, 3>> triangles;
@@ -928,7 +928,7 @@ cortech::SurfaceMesh pmp_triangulate_refine_and_fair_hole(
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
-    // unsigned int nb_holes = 0;
+    // size_t nb_holes = 0;
 
     // collect one halfedge per boundary cycle
     vector<Halfedge_index> border_cycles;
@@ -1720,7 +1720,7 @@ bool pmp_do_intersect(
 }
 
 bool pmp_does_triangle_soup_self_intersect(
-    vv_double vertices, vector<vector<unsigned int>> faces)
+    vv_double vertices, vector<vector<size_t>> faces)
 {
     auto points = cortech::vertices_to_point3(vertices);
     return PMP::does_triangle_soup_self_intersect(points, faces);
@@ -1730,7 +1730,7 @@ vv_double pmp_smooth_angle_and_area(
     vv_double vertices,
     vv_int faces,
     v_int constrained_vertices,
-    unsigned int nb_iterations = 1,
+    size_t nb_iterations = 1,
     bool use_angle_smoothing = true,
     bool use_area_smoothing = true,
     bool use_delaunay_flips = true,
@@ -1762,7 +1762,7 @@ vv_double pmp_smooth_shape(
     vv_int faces,
     v_int constrained_vertices,
     double time,
-    unsigned int nb_iterations = 1)
+    size_t nb_iterations = 1)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
@@ -1788,7 +1788,7 @@ vv_double pmp_smooth_shape_by_curvature_threshold(
     vv_double vertices,
     vv_int faces,
     double time,
-    unsigned int nb_iterations = 1,
+    size_t nb_iterations = 1,
     double curv_threshold = 0.0,
     bool apply_above_curv_threshold = true,
     double ball_radius = -1.0)
@@ -1932,7 +1932,7 @@ vv_double pmp_tangential_relaxation(
     vv_double vertices,
     vv_int faces,
     v_int constrained_vertices,
-    unsigned int nb_iterations = 1)
+    size_t nb_iterations = 1)
 {
     Surface_mesh mesh = cortech::from_polygon_soup(vertices, faces);
 
@@ -1996,7 +1996,7 @@ vv_int pmp_triangle_soup_self_intersections(
 
 //     std::cerr << "- The graph has " << num << " connected components (face connectivity)" << std::endl;
 
-//     typedef std::map<std::size_t /*index of CC*/, unsigned int /*nb*/> Components_size;
+//     typedef std::map<std::size_t /*index of CC*/, size_t /*nb*/> Components_size;
 //     Components_size nb_per_cc;
 //     for (Face_index f : mesh.faces())
 //     {

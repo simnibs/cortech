@@ -41,8 +41,8 @@ cdef extern from "tetrahedral_remeshing_src.cpp" nogil:
         cppbool do_collapse,
         cppbool do_flip,
         cppbool do_split,
-        unsigned long nb_smoothing_iterations,
-        unsigned long nb_flip_smooth_iterations,
+        size_t nb_smoothing_iterations,
+        size_t nb_flip_smooth_iterations,
         cppbool check_triangulation,
     ) except +
 
