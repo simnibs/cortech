@@ -18,7 +18,6 @@ from cortech.cgal.optimal_bounding_box import oriented_bounding_box
 
 from cortech.constants import Curvature
 from cortech.data import ElementData
-import cortech.freesurfer
 import cortech.graph
 import cortech.utils
 from cortech.utils import _ensure_array_is_index
@@ -557,8 +556,7 @@ class NonManifoldSurface:
     def dihedral_angles(self, *, return_edges: bool = False, return_faces: bool = False):
         A = self.face_adjacency_matrix().tocoo()
         n = self.face_normals()
-        angles = np.acos(np.clip(np.sum(n[A.row] * n[A.col], 1), -1.0, 1.0))
-        angles = np.rad2deg(angles)
+        angles = cortech.utils.dihedral_angles(n[A.row], n[A.col])
         if return_edges or return_faces:
             out = (angles,)
             fp = np.stack((A.row, A.col), axis=-1)

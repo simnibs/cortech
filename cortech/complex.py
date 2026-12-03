@@ -12,6 +12,9 @@ try:
 except ImportError:
     HAS_PYVISTA = False
 
+if HAS_PYVISTA:
+    from cortech.utils_vtk import faces_and_cells_from_UnstructuredGrid
+
 try:
     import tetgen
     HAS_TETGEN = True
@@ -201,13 +204,41 @@ class Triangulation3:
         cells = self.cells if selection is None else self.cells[selection]
         return self.vertices[cells].mean(-2)
 
-    def cell_determinant(self, selection: npt.ArrayLike | None = None):
-        """Compute the determinant of each cell."""
+    def cell_determinant(self, selection: npt.ArrayLike | None = None, i: int = 0):
+        """Compute the determinant of each cell.
+
+
+        Parameters
+        ----------
+        selection :
+
+        i : int
+            Reference vertex for the determinant calculation. For linear
+            elements, the reference vertex, `i`, is irrelevant.
+        """
         c = self.cells if selection is None else self.cells[selection]
         v = self.vertices[c]
+        j,k,m = self.cell_face_triplets[i]
         return np.sum(
-            (v[:,1]-v[:,0]) * np.cross(v[:,2]-v[:,0], v[:,3]-v[:,0]), -1
+            (v[:,j]-v[:,i]) * np.cross(v[:,k]-v[:,i], v[:,m]-v[:,i]), -1
         )
+
+    def cell_dihedral_angles(self, selection: npt.ArrayLike | None = None):
+        """Compute the dihedral angles between all faces of cells. This is the
+        angle from the negative side of the planes defined by the normal
+        vectors, e.g.,
+
+            ni @ nj = 0 -> 180.0
+            ni @ nj = 1 ->   0.0
+
+        For a regular tetrahedron, this angle is ~70.5 when the normals point
+        outwards.
+        """
+        f = self.cell_faces(selection).reshape(-1,3)
+        s = NonManifoldSurface(self.vertices, f).remove_unused_vertices()
+        n = s.face_normals().reshape(-1,4,3) # (n_cells, 4, 3)
+        n = n[:, self.cell_edge_pairs] # (n_cells, 6, 2, 3)
+        return cortech.utils.dihedral_angles(n[:, :, 0], n[:, :, 1])
 
     def cell_edges(
         self, selection: npt.ArrayLike | None = None,
@@ -222,6 +253,13 @@ class Triangulation3:
         if as_edge_dtype:
             ce = np.ascontiguousarray(ce).view(self._face_dtype).squeeze()
         return ce
+
+    def cell_edge_triplets(self, i: int, selection: npt.ArrayLike | None = None):
+        """For each cell, return the three edges enamating from vertex `i`."""
+        c = self.cells if selection is None else self.cells[selection]
+        v = self.vertices[c]
+        j,k,m = self.cell_face_triplets[i]
+        return np.stack((v[:,j]-v[:,i], v[:,k]-v[:,i], v[:,m]-v[:,i]), axis=1)
 
     def cell_faces(self, selection: npt.ArrayLike | None = None, *, sort: bool = False, as_face_dtype: bool = False):
         c = self.cells if selection is None else self.cells[selection]
@@ -244,8 +282,8 @@ class Triangulation3:
         """
         return np.unique(self.cells[select])
 
-    def cell_volumes(self):
-        return 1.0/6.0 * self.cell_determinant()
+    def cell_volumes(self, selection: npt.ArrayLike | None = None):
+        return self.cell_determinant(selection) / 6.0
 
     def connected_components(self, split_by_cell_id: bool = False):
         """Find face-connected components of a tetrahedral mesh.
@@ -582,6 +620,38 @@ class Triangulation3:
         else:
             valid_vertices = np.isin(self.cells, select)
             return np.flatnonzero(valid_vertices.sum(1) >= n)
+
+    def scaled_jacobian(self, selection: npt.ArrayLike | None = None):
+        """
+
+        Interpretation:
+
+        [-1,0)  cell is inverted
+        0       cell has collinear edges
+        1       cell is a regular tetrahedron
+
+        """
+        J = self.cell_determinant(selection)
+        e = []
+        for i in range(4):
+            elen = np.linalg.norm(self.cell_edge_triplets(i, selection), axis=-1)
+            e.append(elen.prod(-1))
+        return np.sqrt(2.0) * J/np.stack(e).max(0)
+
+    def volume_length(self, selection: npt.ArrayLike | None = None):
+        """Compute volume-length metric of cells. The volume-length, q, for a
+        cell, c, is defined as
+
+            V(c) = det(c) / 6
+            q(c) = sqrt(2) * 6 *  V(c) / e_rms(c)**3
+                  = sqrt(2) * det(c) / e_rms(c)**3
+
+        whre V is the volume, det is the determinant, and e_rms is the
+        root-mean-square of the edge lengths of c.
+        """
+        ev = np.diff(self.vertices[self.cell_edges(selection)], axis=-2).squeeze()
+        e_rms = np.sqrt(np.mean(np.linalg.norm(ev, axis=-1)**2,-1))
+        return np.sqrt(2.0) * self.cell_determinant(selection) / e_rms**3
 
 class MeshComplex(Triangulation3):
     def __init__(
@@ -1139,8 +1209,8 @@ class MeshComplex(Triangulation3):
 
         """
         assert HAS_PYVISTA, "Conversion to VTK UnstructuredGrid requires PyVista"
-        cells_dict = {}
 
+        cells_dict = {}
         if include_faces and self.n_faces > 0:
             cells_dict[pv.CellType.TRIANGLE] = self.faces
             face_id = self.face_id
@@ -1197,10 +1267,24 @@ class MeshComplex(Triangulation3):
         return mb
 
     @classmethod
+    def from_unstructured_grid(cls, grid, label: str | None = None):
+        assert HAS_PYVISTA
+
+        f,c,fid,cid,fd,cd = faces_and_cells_from_UnstructuredGrid(grid, label)
+        vd = {k:v for k,v in grid.point_data.items()}
+
+        if f is None:
+            parent_class = cls.__bases__[0]
+            return parent_class(grid.points,c,cid,vd,cd)
+        else:
+            return cls(grid.points, f, c, fid, cid, vd, fd, cd)
+
+    @classmethod
     def from_surface(cls, surface, **kwargs):
         v, f, c, fmap, cmap = mesh_3(
             surface.vertices, surface.faces, **kwargs
         )
+
         return cls(
             v, f, c, face_data=dict(subdomain=fmap), cell_data=dict(subdomain=cmap)
         )

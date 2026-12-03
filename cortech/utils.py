@@ -118,6 +118,18 @@ def compute_tangent_vectors(vectors: npt.NDArray) -> npt.NDArray:
 
     return V[:, :2].squeeze()
 
+def dihedral_angles(ni, nj):
+    """Compute the dihedral angle between two arrays of unit-length vectors.
+    This is the angle from the negative side of the planes defined by these
+    vectors, e.g.,
+
+        ni @ nj = 0 -> 180.0
+        ni @ nj = 1 ->   0.0
+
+    For a regular tetrahedron, this angle is ~70.5 when the normals point
+    outwards.
+    """
+    return np.rad2deg(np.pi - np.acos(np.clip(np.sum(ni * nj, -1), -1.0, 1.0)))
 
 def k_ring_neighbors(
     k: int,
