@@ -3,16 +3,16 @@ A suite of tools for cortical layer placement and analysis.
 
 ## Installation From Source
 
-This package compiles some CGAL functions. If meson cannot find CGAL >= 6.2 through pkg-config, it downloads the header-only CGAL library using the [wrap](subprojects/cgal.wrap) in `subprojects/`. CGAL's own dependencies must be installed beforehand: Boost >= 1.74, Eigen >= 3.3.4, GMP and MPFR.
+This package compiles some CGAL functions. If meson cannot find CGAL >= 6.2 through pkg-config, it downloads the header-only CGAL library using the [wrap](subprojects/cgal.wrap) in `subprojects/`. Eigen is handled the same way. Boost >= 1.74, GMP and MPFR must be installed beforehand.
 
 On macOS
 
-    brew install boost eigen gmp mpfr pkg-config
+    brew install boost gmp mpfr pkg-config
     pip install .
 
 On Debian/Ubuntu
 
-    sudo apt install libboost-dev libeigen3-dev libgmp-dev libmpfr-dev pkg-config
+    sudo apt install libboost-dev libgmp-dev libmpfr-dev pkg-config
     pip install .
 
 ### Using Conda
