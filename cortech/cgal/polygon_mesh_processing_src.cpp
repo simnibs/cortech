@@ -443,20 +443,30 @@ std::pair<
     size_t n_iter = 5)
 {
     auto points = cortech::vertices_to_point3(vertices);
+    // CGAL brace-initializes size_t ids into the soup, which MSVC rejects as
+    // narrowing when the face type holds ints
+    std::vector<std::array<std::size_t, 3>> triangles;
+    triangles.reserve(faces.size());
+    for (auto& f : faces)
+        triangles.push_back({(size_t)f[0], (size_t)f[1], (size_t)f[2]});
     std::vector<std::size_t> src_face, del_face;
     Autorefinement_visitor vis;
     vis.src_face = &src_face;
     vis.del_face = &del_face;
     PMP::autorefine_triangle_soup(
         points,
-        faces,
+        triangles,
         CGAL::parameters::concurrency_tag(CGAL::Parallel_if_available_tag())
             .apply_iterative_snap_rounding(apply_iterative_snap_rounding)
             .number_of_iterations(n_iter)
             .visitor(vis));
 
     auto vo = cortech::point3_to_vertices(points);
-    return {{vo, faces}, {src_face, del_face}};
+    vv_int fo;
+    fo.reserve(triangles.size());
+    for (auto& t : triangles)
+        fo.push_back({(int)t[0], (int)t[1], (int)t[2]});
+    return {{vo, fo}, {src_face, del_face}};
 }
 
 std::pair<
