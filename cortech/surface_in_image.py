@@ -576,7 +576,7 @@ class Sphere(ManifoldSurface):
         normalize: bool = True,
         **kwargs,
     ) -> None:
-        super().__init__(vertices, faces, space="scanner", geometry=None, **kwargs)
+        super().__init__(vertices, faces, **kwargs)
         # Ensure on unit sphere
         if normalize:
             self.vertices = cortech.utils.normalize(self.vertices, axis=-1)
