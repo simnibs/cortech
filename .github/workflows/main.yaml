@@ -15,6 +15,7 @@ jobs:
     strategy:
       # fail-fast: true
       matrix:
+        # The macOS image must match MACOSX_DEPLOYMENT_TARGET in pyproject.toml
         os: [ubuntu-latest, macos-14, windows-2022]
 
     if: ${{ startsWith(github.ref, 'refs/tags') || !contains(github.event.head_commit.message, '[skip ci]') }}
@@ -27,36 +28,21 @@ jobs:
       with:
         python-version: 3.11
 
-      # We pass the meson_native file created by conan (containing setting
-      # things like compiler etc.) to pip
-      # It seems that the {package} placeholder does not work at this stage,
-      # hence I insert absolute path to the ini file in environment variables
-      # instead.
-
-      # On linux, we CIBW use the manylinux container in which the project is
-      # located in /project/
-      # (see https://cibuildwheel.pypa.io/en/stable/faq/#linux-builds-in-containers)
-    - name: Prepare for build on Linux
-      if: runner.os == 'Linux'
-      run: echo "MESON_NATIVE_FILE=/project/conan_meson_native.ini" >> $GITHUB_ENV
-
-      # On project macos and windows, the project (from checkout) is stored
-      # github.workspace.
-    - name: Prepare for build on macOS
-      if: runner.os == 'macOS'
-      run: echo "MESON_NATIVE_FILE=${{ github.workspace }}/conan_meson_native.ini" >> $GITHUB_ENV
-
-    - name: Prepare for build on Windows
+    - name: Set up conda-forge (Windows only)
       if: runner.os == 'Windows'
-      # Apparently, we need to escape backslashes for CIBW
+      uses: conda-incubator/setup-miniconda@v3
+      with:
+        miniforge-version: latest
+        channels: conda-forge
+
+    - name: Export dependency search paths (Windows only)
+      if: runner.os == 'Windows'
+      shell: bash -el {0}
+      # Boost ships no .pc file, so meson needs BOOST_ROOT to find it
       run: |
-
-        $meson_native_file = "${{ github.workspace }}\conan_meson_native.ini" -replace "\\", "\\"
-        echo "MESON_NATIVE_FILE=$meson_native_file" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-
-        # pkg-config is needed for meson dependency discovery.
-        # (we ask conan to write .pc.)
-        choco install pkgconfiglite -y
+        echo "PKG_CONFIG_PATH=$CONDA_PREFIX/Library/lib/pkgconfig;$CONDA_PREFIX/Library/share/pkgconfig" >> "$GITHUB_ENV"
+        echo "BOOST_ROOT=$CONDA_PREFIX/Library" >> "$GITHUB_ENV"
+        echo "$CONDA_PREFIX/Library/bin" >> "$GITHUB_PATH"
 
       # Set persistent environment variables from vcvarsall. The tools
       # "enter-vsdevshell" in tools/ does the same but only in the current
@@ -65,14 +51,7 @@ jobs:
       if: runner.os == 'Windows'
 
     - name: Build wheels
-      uses: pypa/cibuildwheel@v2.21.3
-      env:
-        # Additional args to pip
-        # CIBW_BUILD_FRONTEND: "pip; args: -v"
-        # CIBW_BEFORE_BUILD_WINDOWS: tools\enter-vsdevshell.ps1
-        # CIBW_BEFORE_ALL_WINDOWS: ".\\tools\\enter-vsdevshell.bat && pip install conan && conan profile detect && conan install --build=missing --output-folder={package} ."
-        CIBW_CONFIG_SETTINGS: setup-args=--native-file=${{ env.MESON_NATIVE_FILE }}
-
+      uses: pypa/cibuildwheel@v4.1.1
       with:
         output-dir: wheelhouse
 

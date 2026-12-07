@@ -94,7 +94,12 @@ incdir_numpy = run_command(
 numpy_include = include_directories(incdir_numpy, is_system: true)
 
 numpy_dep = declare_dependency(include_directories: numpy_include)
-cgal_dep = dependency('cgal', version: '>= 6.2', include_type: 'system')
+cgal_dep = dependency(
+    'cgal',
+    version: '>= 6.2',
+    include_type: 'system',
+    fallback: ['cgal', 'cgal_dep'],
+)
 # ceres_dep = dependency('ceres-solver', version: '>= 2.2')
 # files = ['3RD-PARTY.md', 'LICENSE.txt', 'README.md']
 # install_data(files, install_dir: simnibs_install_dir / 'simnibs')

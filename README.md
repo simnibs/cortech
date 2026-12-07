@@ -3,19 +3,17 @@ A suite of tools for cortical layer placement and analysis.
 
 ## Installation From Source
 
-This package requires compiling some CGAL functions. You can install CGAL using any method you prefer; meson (which we use for building the package) just needs to locate CGAL with pkg-config. Here we describe the installation using Conan or Conda for managing the c++ dependencies.
+This package compiles some CGAL functions. If meson cannot find CGAL >= 6.2 through pkg-config, it downloads the header-only CGAL library using the [wrap](subprojects/cgal.wrap) in `subprojects/`. CGAL's own dependencies must be installed beforehand: Boost >= 1.74, Eigen >= 3.3.4, GMP and MPFR.
 
-### Using Conan
+On macOS
 
-First (using linux as example)
+    brew install boost eigen gmp mpfr pkg-config
+    pip install .
 
-    pip install conan
-    conan config install -tf profiles conan_profiles
-    conan install --profile:all linux --build=missing --output-folder=$PWD/conan_deps .
+On Debian/Ubuntu
 
-Then
-
-    pip install --config-settings=setup-args=--native-file=$PWD/conan_deps/conan_meson_native.ini --no-build-isolation --no-deps -e .
+    sudo apt install libboost-dev libeigen3-dev libgmp-dev libmpfr-dev pkg-config
+    pip install .
 
 ### Using Conda
 If you are using `conda` to manage build dependencies, then start by running the following script to generate the necessary pkg config files
