@@ -612,7 +612,7 @@ def do_intersect(
 
 def does_triangle_soup_self_intersect(vertices: npt.NDArray, faces: npt.NDArray) -> bool:
     cdef np.ndarray[double, ndim=2] cpp_v = np.ascontiguousarray(vertices, dtype=np.float64)
-    cdef np.ndarray[size_t, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.uint32)
+    cdef np.ndarray[size_t, ndim=2] cpp_f = np.ascontiguousarray(faces, dtype=np.uintp)
     return pmp_does_triangle_soup_self_intersect(cpp_v, cpp_f)
 
 def duplicate_non_manifold_edges_in_polygon_soup(vertices,faces):
