@@ -34,25 +34,27 @@ requires = [
 build = ["cp311-*", "cp312-*"]
 archs = ["native"]
 
-# Install conan, create default profile, install dependencies
-# before-all = "pip install conan && conan profile detect && conan install --build=missing --output-folder={package} ."
-
 test-requires = "pytest"
 test-command = "pytest {package}/tests"
 
 [tool.cibuildwheel.macos]
-before-all = "pip install conan && conan config install -tf profiles conan_profiles && conan install --profile:all darwin --build=missing --output-folder={package} ."
+before-all = "brew install boost eigen gmp mpfr pkg-config"
 
+# Vendored Homebrew dylibs target the runner's macOS version, so delocate
+# rejects a lower deployment target
+[tool.cibuildwheel.macos.environment]
+MACOSX_DEPLOYMENT_TARGET = "15.0"
 
 [tool.cibuildwheel.linux]
-before-all = "pip install conan && conan config install -tf profiles conan_profiles && conan install --profile:all linux --build=missing --output-folder={package} ."
-
-# Only build manylinux wheels for linux
-manylinux-x86_64-image = "manylinux_2_28"
+# manylinux_2_28 (AlmaLinux 8) ships Boost 1.66; CGAL 6.2 needs >= 1.74
+before-all = "dnf install -y boost-devel eigen3-devel gmp-devel mpfr-devel pkgconfig"
+manylinux-x86_64-image = "manylinux_2_34"
 skip = ["*musllinux*"]
 
 [tool.cibuildwheel.windows]
-before-all = "pip install conan && conan config install -tf profiles conan_profiles && conan install --profile:all windows --build=missing --output-folder={package} ."
+# The conda `boost` package pulls in Boost.Python, which pins old numpy.
+# CGAL 6.2 does not support Eigen 5.
+before-all = 'conda install -y -c conda-forge libboost-devel "eigen<4" gmp mpfr pkg-config'
 
 # cibuildwheel does not yet include delvewheel by default and thus does not
 # repair wheels on windows. Therefore, add this
