@@ -43,7 +43,7 @@ before-all = "brew install boost eigen gmp mpfr pkg-config"
 # Vendored Homebrew dylibs target the runner's macOS version, so delocate
 # rejects a lower deployment target
 [tool.cibuildwheel.macos.environment]
-MACOSX_DEPLOYMENT_TARGET = "14.0"
+MACOSX_DEPLOYMENT_TARGET = "15.0"
 
 [tool.cibuildwheel.linux]
 # manylinux_2_28 (AlmaLinux 8) ships Boost 1.66; CGAL 6.2 needs >= 1.74
